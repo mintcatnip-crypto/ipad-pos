@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>iPad / 電腦 藍牙 POS 系統 (Brother QL-820NWB 版)</title>
+  <title>iPad / 電腦 藍牙 POS 系統 (Brother QL-820NWB DK-11208 版)</title>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -151,7 +151,7 @@
   <button id="payBtn" class="btn-pay" onclick="checkoutAndPrint()">結帳、存檔並列印</button>
 </div>
 
-<canvas id="receiptCanvas" width="720" style="display:none;"></canvas>
+<canvas id="receiptCanvas" width="413" height="991" style="display:none;"></canvas>
 
 <script>
   // ⚠️ 請將下方引號內的網址，替換為您部署的 Google Apps Script 網頁應用程式網址！
@@ -171,7 +171,7 @@
 
   window.onload = () => initPosSystem(false);
 
-  // --- 1. 秒開架構：優先讀取本地快取立即顯示，同時背景同步最新資料 ---
+  // --- 1. 秒開架構（含資料結構驗證與自動清除壞快取） ---
   async function initPosSystem(forceRefresh) {
     if (GAS_API_URL.includes("請貼上您的部署ID")) {
       hideLoading();
@@ -180,16 +180,28 @@
 
     const syncBtn = document.getElementById('syncBtn');
     const cachedRaw = localStorage.getItem(LOCAL_CACHE_KEY);
+    let hasValidCache = false;
 
     if (cachedRaw && !forceRefresh) {
-      const cachedData = JSON.parse(cachedRaw);
-      allProducts = cachedData.products || [];
-      membersMap = cachedData.members || {};
-      renderCategories();
-      renderMenu();
-      hideLoading();
-      syncBtn.innerText = '↻ 背景同步中...';
-    } else {
+      try {
+        const cachedData = JSON.parse(cachedRaw);
+        if (cachedData && Array.isArray(cachedData.products)) {
+          allProducts = cachedData.products;
+          membersMap = cachedData.members || {};
+          renderCategories();
+          renderMenu();
+          hideLoading();
+          syncBtn.innerText = '↻ 背景同步中...';
+          hasValidCache = true;
+        } else {
+          localStorage.removeItem(LOCAL_CACHE_KEY);
+        }
+      } catch (e) {
+        localStorage.removeItem(LOCAL_CACHE_KEY);
+      }
+    }
+
+    if (!hasValidCache) {
       showLoading('正在同步最新試算表資料...');
     }
 
@@ -198,14 +210,18 @@
       const response = await fetch(url);
       const freshData = await response.json();
 
+      if (!freshData || !Array.isArray(freshData.products)) {
+        throw new Error("後端未回傳商品陣列，請確認 Code.gs 已更新並部署為「新版本」！");
+      }
+
       localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(freshData));
-      allProducts = freshData.products || [];
+      allProducts = freshData.products;
       membersMap = freshData.members || {};
 
       renderCategories();
       renderMenu();
     } catch (err) {
-      if (!cachedRaw) alert('讀取試算表失敗：' + err.message);
+      if (!hasValidCache) alert('讀取試算表失敗：' + err.message);
     } finally {
       hideLoading();
       syncBtn.innerText = '↻ 強制同步';
@@ -260,13 +276,11 @@
     const cleanCode = String(code || '').trim().toUpperCase();
     if (!cleanCode) return;
 
-    // 優先從本機預載字典比對（0 毫秒延遲）
     if (membersMap[cleanCode]) {
       applyMemberToUI(membersMap[cleanCode]);
       return;
     }
 
-    // 若本機快取無資料（可能是剛註冊的新會員），才向伺服器即時查詢
     showLoading('正在向雲端查詢新會員...');
     try {
       const response = await fetch(`${GAS_API_URL}?action=getMember&id=${encodeURIComponent(cleanCode)}`);
@@ -444,7 +458,6 @@
       return alert('此瀏覽器不支援 Web Bluetooth（iPad 請使用 Bluefy，電腦請使用 Chrome 或 Edge）。');
     }
     try {
-      // 涵蓋 Brother QL-820NWB 與通用序列 BLE Service UUID
       const optionalServices = [
         '0000ff00-0000-1000-8000-00805f9b34fb',
         '49535343-fe7d-4ae5-8fa9-9fafd205e455',
@@ -509,7 +522,6 @@
     }
   }
 
-  // 具備緩衝區防溢位機制的傳輸函式
   async function sendToPrinter(fullPayload) {
     if (serialWriter) {
       await serialWriter.write(fullPayload);
@@ -522,7 +534,6 @@
         } else {
           await printCharacteristic.writeValue(chunk);
         }
-        // 15ms 微延遲防止 Brother QL-820NWB 藍牙緩衝區溢位
         await new Promise(r => setTimeout(r, 15));
       }
     } else {
@@ -557,7 +568,6 @@
         return alert('訂單存檔失敗：' + res.message);
       }
 
-      // 同步更新本地會員點數快取
       if (currentMember && res.updatedPoints !== null) {
         const memKey = currentMember.id.toUpperCase();
         if (membersMap[memKey]) {
@@ -600,114 +610,121 @@
     }
   }
 
-  // --- 8. 專為 Brother QL-820NWB (62mm DK-22205 連續紙) 設計的 Raster 列印引擎 ---
+  // --- 8. 專為 Brother QL-820NWB + DK-11208 (38mm x 90mm 定型貼紙) 設計的列印引擎 ---
   async function printReceipt(orderId, timeStr, items, subtotal, usedPoints, finalTotal, member, earnedPoints, updatedPoints) {
     const canvas = document.getElementById('receiptCanvas');
     const ctx = canvas.getContext('2d');
     
-    // Brother QL-820NWB 62mm 連續紙標準像素寬度為 720 px (90 bytes/row)
-    const width = 720; 
-    const lineHeight = 46;
-    const extraDiscountHeight = usedPoints > 0 ? 85 : 0;
-    const extraMemberHeight = member ? 125 : 0;
-    const height = 340 + items.length * lineHeight + extraDiscountHeight + extraMemberHeight;
+    // DK-11208 (38mm x 90mm) 固定像素尺寸：有效寬度 413 px，固定高度 991 px
+    const printableWidth = 413;
+    const height = 991; 
     
-    canvas.width = width;
+    canvas.width = printableWidth;
     canvas.height = height;
 
-    // 繪製高解析度收據畫面 (300 DPI)
+    // 繪製 38mm x 90mm 貼紙收據排版 (300 DPI)
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(0, 0, printableWidth, height);
     ctx.fillStyle = '#000000';
     
-    ctx.font = 'bold 42px sans-serif';
-    ctx.fillText('=== 結帳收據明細 ===', 120, 55);
+    ctx.font = 'bold 30px sans-serif';
+    ctx.fillText('=== 結帳收據明細 ===', 38, 45);
 
-    ctx.font = '28px sans-serif';
-    ctx.fillText(`單號：${orderId}`, 25, 105);
-    ctx.fillText(`時間：${timeStr}`, 25, 145);
-    ctx.fillText('------------------------------------------', 25, 180);
+    ctx.font = '20px sans-serif';
+    ctx.fillText(`單號：${orderId}`, 12, 85);
+    ctx.fillText(`時間：${timeStr}`, 12, 115);
+    ctx.fillText('------------------------------', 12, 142);
 
-    let y = 225;
+    let y = 175;
+    const lineHeight = 36;
     items.forEach(item => {
       const sub = item.price * item.qty;
-      ctx.fillText(`${item.name} x${item.qty}`, 25, y);
-      ctx.fillText(`$${sub}`, 580, y);
+      const shortName = item.name.length > 9 ? item.name.slice(0, 8) + '..' : item.name;
+      ctx.fillText(`${shortName} x${item.qty}`, 12, y);
+      ctx.fillText(`$${sub}`, 325, y);
       y += lineHeight;
     });
 
-    ctx.fillText('------------------------------------------', 25, y);
-    y += 42;
+    ctx.fillText('------------------------------', 12, y);
+    y += 32;
 
     if (usedPoints > 0) {
-      ctx.font = '28px sans-serif';
-      ctx.fillText('商品小計：', 25, y);
-      ctx.fillText(`$${subtotal}`, 565, y);
-      y += 42;
-      ctx.fillText('點數折抵：', 25, y);
-      ctx.fillText(`-$${usedPoints}`, 555, y);
-      y += 48;
+      ctx.font = '20px sans-serif';
+      ctx.fillText('商品小計：', 12, y);
+      ctx.fillText(`$${subtotal}`, 315, y);
+      y += 32;
+      ctx.fillText('點數折抵：', 12, y);
+      ctx.fillText(`-$${usedPoints}`, 308, y);
+      y += 38;
     }
 
-    ctx.font = 'bold 42px sans-serif';
-    ctx.fillText(`實付金額：NT$ ${finalTotal}`, 25, y + 10);
-    y += 30;
+    ctx.font = 'bold 30px sans-serif';
+    ctx.fillText(`實付：NT$ ${finalTotal}`, 12, y + 8);
+    y += 25;
 
     if (member) {
-      ctx.font = '28px sans-serif';
-      ctx.fillText('------------------------------------------', 25, y + 30);
-      ctx.fillText(`會員：${member.name} (${member.id})`, 25, y + 68);
-      ctx.fillText(`折抵 -${usedPoints} 點 / 新增 +${earnedPoints} 點`, 25, y + 106);
-      ctx.font = 'bold 28px sans-serif';
-      ctx.fillText(`目前剩餘點數：${updatedPoints} 點`, 25, y + 144);
-      y += 155;
+      ctx.font = '20px sans-serif';
+      ctx.fillText('------------------------------', 12, y + 22);
+      ctx.fillText(`會員：${member.name} (${member.id})`, 12, y + 52);
+      ctx.fillText(`折抵-${usedPoints} / 新增+${earnedPoints}點`, 12, y + 82);
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText(`剩餘點數：${updatedPoints} 點`, 12, y + 112);
+      y += 125;
     }
     
-    ctx.font = '28px sans-serif';
-    ctx.fillText('謝謝惠顧，歡迎再度光臨！', 165, y + 50);
+    ctx.font = '20px sans-serif';
+    ctx.fillText('謝謝惠顧，歡迎再度光臨！', 75, Math.min(y + 40, height - 20));
 
-    // 轉換為 Brother QL-820NWB Raster 封包格式
-    const imgData = ctx.getImageData(0, 0, width, height).data;
-    const bytesPerRow = width / 8; // 90 bytes
+    // 轉換為 Brother QL-820NWB 定型貼紙 Raster 封包
+    const imgData = ctx.getImageData(0, 0, printableWidth, height).data;
+    const totalBytesPerRow = 90; // Brother QL 系列固定每行 90 bytes (720 dots)
+    const rightMarginDots = 12;  // DK-11208 右側硬體邊距偏移量
     const commands = [];
 
-    // 1. 清除緩衝區 (200 個 0x00) + 初始化 (ESC @) + 切換動態 Raster 模式 (ESC i a 0x01)
+    // 1. 清除緩衝區 (200 個 0x00) + 初始化 (ESC @) + 切換 Raster 模式 (ESC i a 0x01)
     for (let i = 0; i < 200; i++) commands.push(0x00);
     commands.push(0x1B, 0x40);
     commands.push(0x1B, 0x69, 0x61, 0x01);
 
-    // 2. 設定紙張資訊 (ESC i z)：連續紙捲 (0x0A)、寬度 62mm (0x3E)
+    // 2. 設定 DK-11208 紙張資訊 (ESC i z)
     commands.push(
       0x1B, 0x69, 0x7A,
-      0x84,
-      0x0A, // 0x0A = 連續紙捲
-      0x3E, // 0x3E = 62mm
-      0x00,
+      0x86, // 有效旗標：紙張類型 + 寬度 + 高度 + 行數
+      0x0B, // 0x0B = 定型標籤貼紙 (Die-cut label)
+      0x26, // 0x26 = 38mm
+      0x5A, // 0x5A = 90mm
       height & 0xFF, (height >> 8) & 0xFF, (height >> 16) & 0xFF, (height >> 24) & 0xFF,
       0x00, 0x00
     );
 
-    // 3. 開啟自動裁切 (ESC i M 0x40) 與邊界留白設定
+    // 3. 開啟自動裁切 (每張印完自動切斷) 與定型標籤邊界歸零
     commands.push(0x1B, 0x69, 0x4D, 0x40);
     commands.push(0x1B, 0x69, 0x4B, 0x08);
-    commands.push(0x1B, 0x69, 0x64, 0x23, 0x00);
+    commands.push(0x1B, 0x69, 0x64, 0x00, 0x00);
 
-    // 4. 逐行寫入點陣圖資料（Brother QL 系列水平像素由右至左排列）
+    // 4. 逐行寫入 90 bytes 點陣資料
     for (let row = 0; row < height; row++) {
-      commands.push(0x67, 0x00, bytesPerRow);
-      for (let col = 0; col < bytesPerRow; col++) {
-        let byte = 0;
-        for (let bit = 0; bit < 8; bit++) {
-          const x = width - 1 - (col * 8 + bit);
-          const idx = (row * width + x) * 4;
-          const brightness = (imgData[idx] + imgData[idx + 1] + imgData[idx + 2]) / 3;
-          if (brightness < 128) byte |= (1 << (7 - bit));
+      commands.push(0x67, 0x00, totalBytesPerRow);
+      const rowBuffer = new Uint8Array(totalBytesPerRow);
+
+      for (let px = 0; px < printableWidth; px++) {
+        const printerBitPos = rightMarginDots + (printableWidth - 1 - px);
+        const byteIdx = Math.floor(printerBitPos / 8);
+        const bitOffset = 7 - (printerBitPos % 8);
+
+        const idx = (row * printableWidth + px) * 4;
+        const brightness = (imgData[idx] + imgData[idx + 1] + imgData[idx + 2]) / 3;
+        if (brightness < 128 && byteIdx < totalBytesPerRow) {
+          rowBuffer[byteIdx] |= (1 << bitOffset);
         }
-        commands.push(byte);
+      }
+
+      for (let b = 0; b < totalBytesPerRow; b++) {
+        commands.push(rowBuffer[b]);
       }
     }
 
-    // 5. 列印並自動裁切結束指令 (0x1A)
+    // 5. 結束並列印單張貼紙 (0x1A)
     commands.push(0x1A);
 
     const fullPayload = new Uint8Array(commands);
