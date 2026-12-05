@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>POS 收銀台 (Brother QL-820NWB / DK-11208 專用版)</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; display: flex; height: 100vh; background: #f4f5f7; overflow: hidden; }
+    
+    /* 左側商品區 */
+    .menu-area { flex: 1.9; padding: 16px; display: flex; flex-direction: column; overflow: hidden; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
+    .header h2 { margin: 0; font-size: 20px; }
+    .badge-model { background: #1c1c1e; color: #ffd60a; font-size: 12px; padding: 3px 8px; border-radius: 6px; vertical-align: middle; margin-left: 6px; }
+    .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn-sync { background: #5856d6; color: #fff; border: none; padding: 10px 14px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; }
+    .btn-bt { background: #007aff; color: #fff; border: none; padding: 10px 14px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; }
+    .btn-serial { background: #32ade6; color: #fff; border: none; padding: 10px 14px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; }
+    .btn-bt.connected, .btn-serial.connected { background: #34c759 !important; }
+    
+    /* 分類頁籤 */
+    .category-bar { display: flex; gap: 8px; margin-bottom: 12px; overflow-x: auto; padding-bottom: 4px; }
+    .cat-btn { background: #e5e5ea; color: #333; border: none; padding: 8px 16px; border-radius: 20px; font-size: 15px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+    .cat-btn.active { background: #1c1c1e; color: #fff; }
+
+    /* 圖文商品卡片網格 */
+    .grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); grid-auto-rows: min-content; gap: 14px; overflow-y: auto; padding-bottom: 20px; }
+    .item-card { background: #fff; border-radius: 12px; overflow: hidden; text-align: center; box-shadow: 0 2px 6px rgba(0,0,0,0.08); cursor: pointer; user-select: none; display: flex; flex-direction: column; }
+    .item-card:active { transform: scale(0.96); background: #f0f8ff; }
+    .item-img-wrap { width: 100%; height: 100px; background: #eef1f5; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .item-img-wrap img { width: 100%; height: 100%; object-fit: cover; }
+    .item-placeholder { font-size: 36px; color: #8e8e93; }
+    .item-info { padding: 10px 8px; }
+    .item-name { font-size: 16px; font-weight: bold; margin-bottom: 4px; color: #111; }
+    .item-price { color: #007aff; font-size: 15px; font-weight: 700; }
+    
+    /* 右側結帳區 */
+    .cart-area { flex: 1.25; background: #fff; padding: 16px; display: flex; flex-direction: column; border-left: 1px solid #ddd; }
+    
+    /* 會員專區卡片 */
+    .member-box { background: #f2f6ff; border: 1.5px solid #b8d0ff; border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+    .member-row-top { display: flex; gap: 6px; }
+    .member-input { flex: 1; padding: 8px 10px; border: 1px solid #ccc; border-radius: 6px; font-size: 14px; }
+    .btn-scan { background: #1c1c1e; color: #fff; border: none; padding: 8px 12px; border-radius: 6px; font-size: 14px; font-weight: bold; white-space: nowrap; cursor: pointer; }
+    
+    /* 掃碼後顯示的會員資料與折抵區 */
+    .member-active-card { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #a8c5ff; }
+    .member-profile { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .member-name-tag { font-size: 16px; font-weight: bold; color: #0039b3; }
+    .member-points-tag { background: #007aff; color: #fff; padding: 3px 10px; border-radius: 12px; font-size: 14px; font-weight: bold; }
+    .btn-unbind { background: none; border: none; color: #ff3b30; font-size: 13px; text-decoration: underline; padding: 0; margin-left: 6px; cursor: pointer; }
+    
+    .redeem-row { display: flex; align-items: center; gap: 6px; background: #fff; padding: 6px 8px; border-radius: 8px; border: 1px solid #d0e0ff; }
+    .redeem-row label { font-size: 13px; font-weight: bold; color: #333; white-space: nowrap; }
+    .redeem-input { width: 75px; padding: 5px 8px; border: 1px solid #ccc; border-radius: 6px; font-size: 15px; font-weight: bold; text-align: right; color: #d93025; }
+    .btn-max-redeem { background: #34c759; color: #fff; border: none; padding: 6px 10px; border-radius: 6px; font-size: 13px; font-weight: bold; white-space: nowrap; cursor: pointer; }
+
+    .cart-area h3 { margin: 0 0 6px 0; font-size: 16px; color: #555; }
+    .cart-list { flex: 1; overflow-y: auto; }
+    .cart-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #eee; font-size: 15px; }
+    .qty-ctrl button { width: 28px; height: 28px; border-radius: 6px; border: 1px solid #ccc; background: #f9f9f9; font-weight: bold; margin: 0 4px; cursor: pointer; }
+    
+    /* 結帳金額明細區 */
+    .summary-box { border-top: 2px solid #333; padding-top: 8px; margin-bottom: 8px; }
+    .summary-line { display: flex; justify-content: space-between; font-size: 15px; color: #555; margin-bottom: 4px; }
+    .summary-line.discount { color: #d93025; font-weight: bold; }
+    .total-box { display: flex; justify-content: space-between; align-items: baseline; font-size: 24px; font-weight: bold; color: #111; margin-top: 4px; }
+
+    .btn-pay { background: #ff9500; color: #fff; border: none; padding: 14px; border-radius: 10px; font-size: 19px; font-weight: bold; width: 100%; cursor: pointer; }
+    .btn-clear { background: #e5e5ea; color: #333; border: none; padding: 8px; border-radius: 8px; margin-bottom: 8px; width: 100%; font-weight: 600; font-size: 14px; cursor: pointer; }
+
+    /* 相機掃描彈窗 */
+    #scannerModal { position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: none; flex-direction: column; justify-content: center; align-items: center; z-index: 1000; padding: 20px; }
+    .scanner-card { background: #fff; border-radius: 16px; padding: 16px; width: 100%; max-width: 420px; text-align: center; }
+    #reader { width: 100%; border-radius: 10px; overflow: hidden; margin: 12px 0; }
+    .btn-close-scan { background: #ff3b30; color: #fff; border: none; padding: 12px 24px; border-radius: 8px; font-size: 16px; font-weight: bold; width: 100%; cursor: pointer; }
+
+    /* 載入遮罩 */
+    #loadingOverlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); color: #fff; display: flex; justify-content: center; align-items: center; font-size: 20px; font-weight: bold; z-index: 999; }
+  </style>
+</head>
+<body>
+
+<div id="loadingOverlay">正在從 Google 試算表載入商品...</div>
+
+<div id="scannerModal">
+  <div class="scanner-card">
+    <h3 style="margin:0;">請將會員卡條碼對準鏡頭</h3>
+    <div id="reader"></div>
+    <button class="btn-close-scan" onclick="stopScanner()">取消掃描</button>
+  </div>
+</div>
+
+<div class="menu-area">
+  <div class="header">
+    <h2>點餐收銀台 <span class="badge-model">QL-820NWB / DK-11208</span></h2>
+    <div class="btn-group">
+      <button id="syncBtn" class="btn-sync" onclick="initPosSystem(true)">↻ 強制同步</button>
+      <button id="btBtn" class="btn-bt" onclick="connectPrinter()">藍牙連線 (BLE)</button>
+      <button id="serialBtn" class="btn-serial" onclick="connectSerialPrinter()">電腦序列埠 (COM)</button>
+    </div>
+  </div>
+  <div class="category-bar" id="categoryBar"></div>
+  <div class="grid" id="menuGrid"></div>
+</div>
+
+<div class="cart-area">
+  <div class="member-box">
+    <div class="member-row-top">
+      <input type="text" id="memberInput" class="member-input" placeholder="刷卡或輸入會員編號 (如 M001)" onkeydown="if(event.key==='Enter') lookupMember(this.value)">
+      <button class="btn-scan" onclick="startScanner()">📷 掃會員卡</button>
+    </div>
+    
+    <div id="memberActiveCard" class="member-active-card" style="display:none;">
+      <div class="member-profile">
+        <div>
+          <span class="member-name-tag" id="memberNameDisplay">👤 王小明</span>
+          <button class="btn-unbind" onclick="clearMember()">移除</button>
+        </div>
+        <span class="member-points-tag" id="memberPointsDisplay">可用 50 點</span>
+      </div>
+      <div class="redeem-row">
+        <label for="redeemInput">點數折抵：</label>
+        <input type="number" id="redeemInput" class="redeem-input" value="0" min="0" oninput="onRedeemChange()">
+        <span style="font-size:13px; color:#666;">點</span>
+        <button class="btn-max-redeem" onclick="applyMaxRedeem()">全額折抵</button>
+      </div>
+    </div>
+  </div>
+
+  <h3>結帳明細</h3>
+  <div class="cart-list" id="cartList"></div>
+  
+  <div class="summary-box">
+    <div class="summary-line">
+      <span>商品小計</span>
+      <span>$<span id="subtotalPrice">0</span></span>
+    </div>
+    <div class="summary-line discount" id="discountLine" style="display:none;">
+      <span>會員點數折抵</span>
+      <span>-$<span id="discountAmount">0</span></span>
+    </div>
+    <div class="total-box">
+      <span>實付總計</span>
+      <span>$<span id="finalPrice">0</span></span>
+    </div>
+  </div>
+
+  <button class="btn-clear" onclick="clearCart()">清空購物車</button>
+  <button id="payBtn" class="btn-pay" onclick="checkoutAndPrint()">結帳、存檔並列印貼紙</button>
+</div>
+
+<canvas id="receiptCanvas" width="413" height="980" style="display:none;"></canvas>
+
+<script>
+  // ⚠️ 請將下方引號內的網址，替換為您部署的 Google Apps Script 網頁應用程式網址！
+  const GAS_API_URL = "https://script.google.com/macros/s/請貼上您的部署ID/exec";
+  const LOCAL_CACHE_KEY = "POS_LOCAL_CACHE_V1";
+
+  let allProducts = [];
+  let membersMap = {}; // 本機會員快取字典
+  let currentCategory = '全部';
+  let cart = [];
+  let currentMember = null;
+  let redeemPoints = 0;
+  
+  let printCharacteristic = null;
+  let serialWriter = null;
+  let html5QrCode = null;
+
+  window.onload = () => initPosSystem(false);
+
+  // --- 1. 秒開架構（含資料結構驗證與自動清除壞快取） ---
+  async function initPosSystem(forceRefresh) {
+    if (GAS_API_URL.includes("請貼上您的部署ID")) {
+      hideLoading();
+      return alert("請先編輯 pos-ql820.html，將 GAS_API_URL 替換為您的 Google Apps Script 部署網址！");
+    }
+
+    const syncBtn = document.getElementById('syncBtn');
+    const cachedRaw = localStorage.getItem(LOCAL_CACHE_KEY);
+    let hasValidCache = false;
+
+    if (cachedRaw && !forceRefresh) {
+      try {
+        const cachedData = JSON.parse(cachedRaw);
+        if (cachedData && Array.isArray(cachedData.products)) {
+          allProducts = cachedData.products;
+          membersMap = cachedData.members || {};
+          renderCategories();
+          renderMenu();
+          hideLoading();
+          syncBtn.innerText = '↻ 背景同步中...';
+          hasValidCache = true;
+        } else {
+          localStorage.removeItem(LOCAL_CACHE_KEY);
+        }
+      } catch (e) {
+        localStorage.removeItem(LOCAL_CACHE_KEY);
+      }
+    }
+
+    if (!hasValidCache) {
+      showLoading('正在同步最新試算表資料...');
+    }
+
+    try {
+      const url = `${GAS_API_URL}?action=getInitData${forceRefresh ? '&force=1' : ''}`;
+      const response = await fetch(url);
+      const freshData = await response.json();
+
+      if (!freshData || !Array.isArray(freshData.products)) {
+        throw new Error("後端未回傳商品陣列，請確認 Code.gs 已更新並部署為「新版本」！");
+      }
+
+      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(freshData));
+      allProducts = freshData.products;
+      membersMap = freshData.members || {};
+
+      renderCategories();
+      renderMenu();
+    } catch (err) {
+      if (!hasValidCache) alert('讀取試算表失敗：' + err.message);
+    } finally {
+      hideLoading();
+      syncBtn.innerText = '↻ 強制同步';
+    }
+  }
+
+  // --- 2. 全局實體條碼槍監聽 ---
+  let barcodeBuffer = '';
+  let barcodeTimer = null;
+  document.addEventListener('keydown', (e) => {
+    const activeTag = document.activeElement.tagName;
+    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+
+    if (e.key === 'Enter') {
+      if (barcodeBuffer.length >= 2) lookupMember(barcodeBuffer);
+      barcodeBuffer = '';
+      clearTimeout(barcodeTimer);
+    } else if (e.key.length === 1) {
+      barcodeBuffer += e.key;
+      clearTimeout(barcodeTimer);
+      barcodeTimer = setTimeout(() => { barcodeBuffer = ''; }, 300);
+    }
+  });
+
+  // --- 3. 相機掃描與 0 延遲本機會員查詢 ---
+  function startScanner() {
+    document.getElementById('scannerModal').style.display = 'flex';
+    html5QrCode = new Html5Qrcode("reader");
+    html5QrCode.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 250, height: 150 } },
+      (decodedText) => {
+        stopScanner();
+        lookupMember(decodedText);
+      },
+      () => {}
+    ).catch(err => {
+      stopScanner();
+      alert('無法啟動相機，請確認已允許相機權限：' + err);
+    });
+  }
+
+  function stopScanner() {
+    document.getElementById('scannerModal').style.display = 'none';
+    if (html5QrCode) {
+      html5QrCode.stop().then(() => html5QrCode.clear()).catch(() => {});
+      html5QrCode = null;
+    }
+  }
+
+  async function lookupMember(code) {
+    const cleanCode = String(code || '').trim().toUpperCase();
+    if (!cleanCode) return;
+
+    if (membersMap[cleanCode]) {
+      applyMemberToUI(membersMap[cleanCode]);
+      return;
+    }
+
+    showLoading('正在向雲端查詢新會員...');
+    try {
+      const response = await fetch(`${GAS_API_URL}?action=getMember&id=${encodeURIComponent(cleanCode)}`);
+      const res = await response.json();
+      if (res.found) {
+        membersMap[cleanCode] = res;
+        localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify({ products: allProducts, members: membersMap }));
+        applyMemberToUI(res);
+      } else {
+        alert(res.message || '查無此會員');
+      }
+    } catch (err) {
+      alert('會員查詢失敗：' + err.message);
+    } finally {
+      hideLoading();
+    }
+  }
+
+  function applyMemberToUI(memberObj) {
+    currentMember = memberObj;
+    redeemPoints = 0;
+    document.getElementById('redeemInput').value = 0;
+    document.getElementById('memberNameDisplay').innerText = `👤 ${memberObj.name} (${memberObj.id})`;
+    document.getElementById('memberPointsDisplay').innerText = `可用 ${memberObj.points} 點`;
+    document.getElementById('memberActiveCard').style.display = 'block';
+    document.getElementById('memberInput').value = '';
+    updateTotals();
+  }
+
+  function clearMember() {
+    currentMember = null;
+    redeemPoints = 0;
+    document.getElementById('redeemInput').value = 0;
+    document.getElementById('memberActiveCard').style.display = 'none';
+    document.getElementById('memberInput').value = '';
+    updateTotals();
+  }
+
+  // --- 4. 點數折抵計算 ---
+  function getSubtotal() {
+    return cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+  }
+
+  function onRedeemChange() {
+    if (!currentMember) return;
+    const subtotal = getSubtotal();
+    let val = Math.floor(Number(document.getElementById('redeemInput').value) || 0);
+    if (val < 0) val = 0;
+    const maxAllowed = Math.min(currentMember.points, subtotal);
+    if (val > maxAllowed) val = maxAllowed;
+    
+    redeemPoints = val;
+    document.getElementById('redeemInput').value = val;
+    updateTotals();
+  }
+
+  function applyMaxRedeem() {
+    if (!currentMember) return;
+    const subtotal = getSubtotal();
+    if (subtotal === 0) return alert('請先點選商品再進行折抵');
+    const maxAllowed = Math.min(currentMember.points, subtotal);
+    redeemPoints = maxAllowed;
+    document.getElementById('redeemInput').value = maxAllowed;
+    updateTotals();
+  }
+
+  function updateTotals() {
+    const subtotal = getSubtotal();
+    if (currentMember) {
+      const maxAllowed = Math.min(currentMember.points, subtotal);
+      if (redeemPoints > maxAllowed) {
+        redeemPoints = maxAllowed;
+        document.getElementById('redeemInput').value = redeemPoints;
+      }
+    } else {
+      redeemPoints = 0;
+    }
+
+    const finalTotal = subtotal - redeemPoints;
+    document.getElementById('subtotalPrice').innerText = subtotal;
+    document.getElementById('discountAmount').innerText = redeemPoints;
+    document.getElementById('discountLine').style.display = redeemPoints > 0 ? 'flex' : 'none';
+    document.getElementById('finalPrice').innerText = finalTotal;
+  }
+
+  // --- 5. 商品與購物車渲染 ---
+  function renderCategories() {
+    const cats = ['全部', ...new Set(allProducts.map(p => p.category))];
+    const bar = document.getElementById('categoryBar');
+    bar.innerHTML = '';
+    cats.forEach(c => {
+      const btn = document.createElement('button');
+      btn.className = 'cat-btn' + (c === currentCategory ? ' active' : '');
+      btn.innerText = c;
+      btn.onclick = () => {
+        currentCategory = c;
+        renderCategories();
+        renderMenu();
+      };
+      bar.appendChild(btn);
+    });
+  }
+
+  function renderMenu() {
+    const menuGrid = document.getElementById('menuGrid');
+    menuGrid.innerHTML = '';
+    const filtered = currentCategory === '全部' 
+      ? allProducts 
+      : allProducts.filter(p => p.category === currentCategory);
+
+    filtered.forEach(p => {
+      const div = document.createElement('div');
+      div.className = 'item-card';
+      const mediaHtml = p.imageUrl 
+        ? `<img src="${p.imageUrl}" alt="${p.name}" onerror="this.outerHTML='<div class=\\'item-placeholder\\'>🍽️</div>'">`
+        : `<div class="item-placeholder">🍽️</div>`;
+
+      div.innerHTML = `
+        <div class="item-img-wrap">${mediaHtml}</div>
+        <div class="item-info">
+          <div class="item-name">${p.name}</div>
+          <div class="item-price">$${p.price}</div>
+        </div>
+      `;
+      div.onclick = () => addToCart(p);
+      menuGrid.appendChild(div);
+    });
+  }
+
+  function addToCart(product) {
+    const found = cart.find(i => i.id === product.id);
+    if (found) found.qty++;
+    else cart.push({ ...product, qty: 1 });
+    renderCart();
+  }
+
+  function changeQty(id, delta) {
+    const idx = cart.findIndex(i => i.id === id);
+    if (idx === -1) return;
+    cart[idx].qty += delta;
+    if (cart[idx].qty <= 0) cart.splice(idx, 1);
+    renderCart();
+  }
+
+  function clearCart() {
+    cart = [];
+    redeemPoints = 0;
+    document.getElementById('redeemInput').value = 0;
+    renderCart();
+  }
+
+  function renderCart() {
+    const list = document.getElementById('cartList');
+    list.innerHTML = '';
+    cart.forEach(item => {
+      list.innerHTML += `
+        <div class="cart-row">
+          <div>
+            <strong>${item.name}</strong><br>
+            <small style="color:#666;">$${item.price} x ${item.qty}</small>
+          </div>
+          <div class="qty-ctrl">
+            <button onclick="changeQty('${item.id}', -1)">-</button>
+            <span>$${item.price * item.qty}</span>
+            <button onclick="changeQty('${item.id}', 1)">+</button>
+          </div>
+        </div>`;
+    });
+    updateTotals();
+  }
+
+  // --- 6. Brother QL-820NWB 藍牙 BLE 與電腦 COM 序列埠連線 ---
+  async function connectPrinter() {
+    if (!('bluetooth' in navigator)) {
+      return alert('此瀏覽器不支援 Web Bluetooth（iPad 請使用 Bluefy，電腦請使用 Chrome 或 Edge）。');
+    }
+    try {
+      const optionalServices = [
+        '0000ff00-0000-1000-8000-00805f9b34fb',
+        '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+        '000018f0-0000-1000-8000-00805f9b34fb',
+        'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+        '0000180a-0000-1000-8000-00805f9b34fb'
+      ];
+      const device = await navigator.bluetooth.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: optionalServices
+      });
+      const server = await device.gatt.connect();
+      const services = await server.getPrimaryServices();
+
+      for (const service of services) {
+        const characteristics = await service.getCharacteristics();
+        for (const char of characteristics) {
+          if (char.properties.write || char.properties.writeWithoutResponse) {
+            printCharacteristic = char;
+            serialWriter = null;
+            break;
+          }
+        }
+        if (printCharacteristic) break;
+      }
+
+      if (printCharacteristic) {
+        const btBtn = document.getElementById('btBtn');
+        btBtn.innerText = `BLE已連：${device.name || 'QL-820NWB'}`;
+        btBtn.classList.add('connected');
+        
+        const serialBtn = document.getElementById('serialBtn');
+        serialBtn.innerText = '電腦序列埠 (COM)';
+        serialBtn.classList.remove('connected');
+      } else {
+        alert('找不到 BLE 可寫入特徵值，若使用 Windows 電腦請改點「電腦序列埠 (COM)」按鈕。');
+      }
+    } catch (err) {
+      alert('BLE 連線失敗：' + err.message);
+    }
+  }
+
+  async function connectSerialPrinter() {
+    if (!('serial' in navigator)) {
+      return alert('此瀏覽器不支援序列埠連線，請在電腦上使用 Google Chrome 或 Edge 瀏覽器。');
+    }
+    try {
+      const port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      serialWriter = port.writable.getWriter();
+      printCharacteristic = null;
+
+      const serialBtn = document.getElementById('serialBtn');
+      serialBtn.innerText = 'COM 埠已連線';
+      serialBtn.classList.add('connected');
+
+      const btBtn = document.getElementById('btBtn');
+      btBtn.innerText = '藍牙連線 (BLE)';
+      btBtn.classList.remove('connected');
+    } catch (err) {
+      alert('序列埠連線失敗：' + err.message);
+    }
+  }
+
+  // 具備緩衝區防溢位機制的傳輸函式
+  async function sendToPrinter(fullPayload) {
+    if (serialWriter) {
+      await serialWriter.write(fullPayload);
+    } else if (printCharacteristic) {
+      const chunkSize = 180;
+      for (let i = 0; i < fullPayload.length; i += chunkSize) {
+        const chunk = fullPayload.slice(i, i + chunkSize);
+        if (printCharacteristic.properties.writeWithoutResponse) {
+          await printCharacteristic.writeValueWithoutResponse(chunk);
+        } else {
+          await printCharacteristic.writeValue(chunk);
+        }
+        await new Promise(r => setTimeout(r, 15));
+      }
+    } else {
+      throw new Error('尚未連接任何標籤機');
+    }
+  }
+
+  // --- 7. 結帳、更新快取、寫入雲端與列印貼紙 ---
+  async function checkoutAndPrint() {
+    if (cart.length === 0) return alert('購物車是空的！');
+    
+    const subtotal = getSubtotal();
+    const payload = {
+      items: cart,
+      subtotal: subtotal,
+      redeemPoints: redeemPoints,
+      paymentMethod: '現金',
+      member: currentMember
+    };
+
+    showLoading('正在寫入訂單與結算點數...');
+    try {
+      const response = await fetch(GAS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+      const res = await response.json();
+
+      if (!res.success) {
+        hideLoading();
+        return alert('訂單存檔失敗：' + res.message);
+      }
+
+      if (currentMember && res.updatedPoints !== null) {
+        const memKey = currentMember.id.toUpperCase();
+        if (membersMap[memKey]) {
+          membersMap[memKey].points = res.updatedPoints;
+          localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify({ products: allProducts, members: membersMap }));
+        }
+      }
+
+      if (printCharacteristic || serialWriter) {
+        showLoading('存檔成功，正在傳送至 QL-820NWB 列印貼紙...');
+        try {
+          await printReceipt(
+            res.callNumber,
+            res.orderId,
+            res.timeStr,
+            cart,
+            res.subtotal,
+            res.redeemPoints,
+            res.finalTotal,
+            currentMember,
+            res.earnedPoints,
+            res.updatedPoints
+          );
+        } catch (printErr) {
+          alert('訂單已存檔，但 QL-820NWB 列印失敗：' + printErr.message);
+        }
+      } else {
+        let msg = `取餐號碼：【 ${res.callNumber} 】\n訂單已存檔 (${res.orderId})！\n實付金額：$${res.finalTotal}`;
+        if (currentMember) {
+          msg += `\n會員：${currentMember.name}\n折抵：-${res.redeemPoints} 點｜新增：+${res.earnedPoints} 點\n剩餘可用點數：${res.updatedPoints} 點`;
+        }
+        alert(msg);
+      }
+
+      clearCart();
+      clearMember();
+    } catch (err) {
+      alert('連線伺服器錯誤：' + err.message);
+    } finally {
+      hideLoading();
+    }
+  }
+
+  // --- 8. 專為 Brother QL-820NWB + DK-11208 (38mm x 90mm) 設計的貼紙收據引擎 ---
+  async function printReceipt(callNumber, orderId, timeStr, items, subtotal, usedPoints, finalTotal, member, earnedPoints, updatedPoints) {
+    const canvas = document.getElementById('receiptCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // DK-11208 (38mm x 90mm) 固定像素尺寸：有效寬度 413 px，高度設為 980 px 預留邊距防標籤錯誤
+    const printableWidth = 413;
+    const height = 980; 
+    
+    canvas.width = printableWidth;
+    canvas.height = height;
+
+    // 1. 白底初始化
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, printableWidth, height);
+
+    // 2. 繪製頂部超大「取餐號碼牌」黑底白字區塊
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(12, 12, printableWidth - 24, 96);
+    
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.fillText('取 餐 號 碼', printableWidth / 2, 36);
+    ctx.font = 'bold 52px sans-serif';
+    ctx.fillText(callNumber || '001', printableWidth / 2, 92);
+
+    // 3. 恢復靠左對齊與黑字，繪製訂單明細
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#000000';
+    ctx.font = '19px sans-serif';
+    ctx.fillText(`單號：${orderId}`, 12, 138);
+    ctx.fillText(`時間：${timeStr}`, 12, 166);
+    ctx.fillText('------------------------------', 12, 192);
+
+    let y = 224;
+    const lineHeight = 35;
+    items.forEach(item => {
+      const sub = item.price * item.qty;
+      const shortName = item.name.length > 9 ? item.name.slice(0, 8) + '..' : item.name;
+      ctx.fillText(`${shortName} x${item.qty}`, 12, y);
+      ctx.fillText(`$${sub}`, 325, y);
+      y += lineHeight;
+    });
+
+    ctx.fillText('------------------------------', 12, y);
+    y += 30;
+
+    if (usedPoints > 0) {
+      ctx.font = '19px sans-serif';
+      ctx.fillText('商品小計：', 12, y);
+      ctx.fillText(`$${subtotal}`, 315, y);
+      y += 30;
+      ctx.fillText('點數折抵：', 12, y);
+      ctx.fillText(`-$${usedPoints}`, 308, y);
+      y += 36;
+    }
+
+    ctx.font = 'bold 28px sans-serif';
+    ctx.fillText(`實付：NT$ ${finalTotal}`, 12, y + 8);
+    y += 24;
+
+    if (member) {
+      ctx.font = '19px sans-serif';
+      ctx.fillText('------------------------------', 12, y + 20);
+      ctx.fillText(`會員：${member.name} (${member.id})`, 12, y + 48);
+      ctx.fillText(`折抵-${usedPoints} / 新增+${earnedPoints}點`, 12, y + 76);
+      ctx.font = 'bold 19px sans-serif';
+      ctx.fillText(`剩餘點數：${updatedPoints} 點`, 12, y + 104);
+      y += 115;
+    }
+    
+    ctx.font = '19px sans-serif';
+    ctx.fillText('謝謝惠顧，請留意叫號看板！', 68, Math.min(y + 38, height - 18));
+
+    // 4. 轉換為 Brother QL-820NWB 定型貼紙 Raster 封包
+    const imgData = ctx.getImageData(0, 0, printableWidth, height).data;
+    const totalBytesPerRow = 90; // Brother QL 系列固定每行 90 bytes (720 dots)
+    const rightMarginDots = 12;  // DK-11208 右側硬體邊距偏移量
+    const commands = [];
+
+    // 清除緩衝區 (200 個 0x00) + 初始化 (ESC @) + 切換 Raster 模式 (ESC i a 0x01)
+    for (let i = 0; i < 200; i++) commands.push(0x00);
+    commands.push(0x1B, 0x40);
+    commands.push(0x1B, 0x69, 0x61, 0x01);
+
+    // 設定 DK-11208 紙張資訊 (ESC i z)
+    commands.push(
+      0x1B, 0x69, 0x7A,
+      0x86, // 有效旗標：紙張類型 + 寬度 + 高度 + 行數
+      0x0B, // 0x0B = 定型標籤貼紙 (Die-cut label)
+      0x26, // 0x26 = 38mm
+      0x5A, // 0x5A = 90mm
+      height & 0xFF, (height >> 8) & 0xFF, (height >> 16) & 0xFF, (height >> 24) & 0xFF,
+      0x00, 0x00
+    );
+
+    // 開啟自動裁切 (每張印完自動切斷) 與定型標籤邊界歸零
+    commands.push(0x1B, 0x69, 0x4D, 0x40);
+    commands.push(0x1B, 0x69, 0x4B, 0x08);
+    commands.push(0x1B, 0x69, 0x64, 0x00, 0x00);
+
+    // 逐行寫入 90 bytes 點陣資料
+    for (let row = 0; row < height; row++) {
+      commands.push(0x67, 0x00, totalBytesPerRow);
+      const rowBuffer = new Uint8Array(totalBytesPerRow);
+
+      for (let px = 0; px < printableWidth; px++) {
+        const printerBitPos = rightMarginDots + (printableWidth - 1 - px);
+        const byteIdx = Math.floor(printerBitPos / 8);
+        const bitOffset = 7 - (printerBitPos % 8);
+
+        const idx = (row * printableWidth + px) * 4;
+        const brightness = (imgData[idx] + imgData[idx + 1] + imgData[idx + 2]) / 3;
+        if (brightness < 128 && byteIdx < totalBytesPerRow) {
+          rowBuffer[byteIdx] |= (1 << bitOffset);
+        }
+      }
+
+      for (let b = 0; b < totalBytesPerRow; b++) {
+        commands.push(rowBuffer[b]);
+      }
+    }
+
+    // 結束並列印單張貼紙 (0x1A)
+    commands.push(0x1A);
+
+    const fullPayload = new Uint8Array(commands);
+    await sendToPrinter(fullPayload);
+  }
+
+  function showLoading(text) {
+    const el = document.getElementById('loadingOverlay');
+    el.innerText = text;
+    el.style.display = 'flex';
+  }
+  function hideLoading() {
+    document.getElementById('loadingOverlay').style.display = 'none';
+  }
+</script>
+</body>
+</html>
