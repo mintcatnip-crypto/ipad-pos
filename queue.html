@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>即時接單與取餐叫號看板 (極速版)</title>
+  <title>即時接單與取餐叫號看板 (極速穩定版)</title>
   <style>
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { margin: 0; background: #121214; color: #fff; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
@@ -86,18 +86,17 @@
 
 <script>
   // ⚠️ 請將下方引號內的網址，替換為您部署的 Google Apps Script 網頁應用程式網址！
-  const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz52F8ci4G9V_I_6IMRpAI7tC-LRSTywS1-llfQIcgyNRf3nLj7Rl218TegDz6Cdy8q/exec";
+  const GAS_API_URL = "https://script.google.com/macros/s/請貼上您的部署ID/exec";
   const QUEUE_LOCAL_KEY = "POS_QUEUE_LOCAL_V1";
 
   let currentOrders = []; // 本機即時訂單狀態
-  let pendingLocks = {};  // 正在背景寫入中的單號鎖，防止舊輪詢蓋掉剛按下的操作
+  let pendingLocks = {};  // 正在背景寫入中的單號鎖 { orderId: { status, syncing, timestamp } }
   let voiceEnabled = false;
   let lastKnownReadyIds = new Set();
   let isFirstLoad = true;
   let isFetching = false;
 
   window.onload = () => {
-    // 1. 優先讀取本地快取 0 秒秒開畫面
     const cached = localStorage.getItem(QUEUE_LOCAL_KEY);
     if (cached) {
       try {
@@ -107,8 +106,7 @@
     }
 
     fetchQueue();
-    // 2. 每 2 秒高頻背景同步
-    setInterval(fetchQueue, 2000);
+    setInterval(fetchQueue, 2500);
   };
 
   function enableVoice() {
@@ -142,24 +140,27 @@
 
   async function fetchQueue() {
     if (isFetching || GAS_API_URL.includes("請貼上您的部署ID")) return;
+    // 若有訂單正在背景寫入中，暫緩輪詢避免抓到寫入前的舊狀態
+    const hasActiveSync = Object.values(pendingLocks).some(l => l.syncing);
+    if (hasActiveSync) return;
+
     isFetching = true;
+    const reqStartTime = Date.now();
 
     try {
-      const response = await fetch(`${GAS_API_URL}?action=getQueue`);
+      // 加上 _t 時間戳記強制繞過瀏覽器 HTTP 快取
+      const response = await fetch(`${GAS_API_URL}?action=getQueue&_t=${reqStartTime}`);
       const res = await response.json();
       if (!res.success) return;
 
       const serverOrders = res.orders || [];
       const nowTime = Date.now();
-
-      // 合併伺服器資料與本機尚未同步完畢的樂觀更新（8 秒內的操作鎖）
       const mergedOrders = [];
-      const seenIds = new Set();
 
       serverOrders.forEach(sOrder => {
-        seenIds.add(sOrder.orderId);
         const lock = pendingLocks[sOrder.orderId];
-        if (lock && (nowTime - lock.timestamp < 8000)) {
+        // 若仍在寫入中，或寫入完成後 5 秒內的緩衝期，優先採用本機最新狀態
+        if (lock && (lock.syncing || (nowTime - lock.timestamp < 5000))) {
           if (lock.status !== '已完成') {
             mergedOrders.push({ ...sOrder, status: lock.status });
           }
@@ -205,8 +206,8 @@
               <div class="ticket-items">${order.items}</div>
             </div>
             <div class="staff-actions">
-              <button class="btn-recall" onclick="announceNumber('${order.callNumber}', '${order.memberName}')">🔊 重複叫號</button>
-              <button class="btn-done" onclick="changeStatusInstant('${order.orderId}', '已完成')">✔ 已取餐</button>
+              <button type="button" class="btn-recall" onclick="announceNumber('${order.callNumber}', '${order.memberName}')">🔊 重複叫號</button>
+              <button type="button" class="btn-done" onclick="changeStatusInstant('${order.orderId}', '已完成')">✔ 已取餐</button>
             </div>
           </div>`;
       } else if (order.status !== '已完成') {
@@ -218,7 +219,7 @@
               <div class="ticket-items">${order.items}</div>
             </div>
             <div class="staff-actions">
-              <button class="btn-call" onclick="callOrderInstant('${order.orderId}', '${order.callNumber}', '${order.memberName}')">🔔 完成並叫號</button>
+              <button type="button" class="btn-call" onclick="callOrderInstant('${order.orderId}', '${order.callNumber}', '${order.memberName}')">🔔 完成並叫號</button>
             </div>
           </div>`;
       }
@@ -237,8 +238,9 @@
   }
 
   async function changeStatusInstant(orderId, newStatus) {
-    // 1. 立即在本機陣列更新狀態並重繪畫面（0 毫秒反應）
-    pendingLocks[orderId] = { status: newStatus, timestamp: Date.now() };
+    // 1. 鎖定該單號為 syncing: true，直到 Google 試算表真正寫入完成才放行輪詢
+    pendingLocks[orderId] = { status: newStatus, syncing: true, timestamp: Date.now() };
+    
     if (newStatus === '已完成') {
       currentOrders = currentOrders.filter(o => o.orderId !== orderId);
     } else {
@@ -248,11 +250,13 @@
     localStorage.setItem(QUEUE_LOCAL_KEY, JSON.stringify(currentOrders));
     renderBoard(currentOrders, true);
 
-    // 2. 背景靜默送出 API 寫入 Google 試算表
+    // 2. 背景寫入 Google 試算表
     const dot = document.getElementById('statusDot');
     dot.classList.add('syncing');
+    document.getElementById('syncStatus').innerText = '正在寫入試算表...';
+
     try {
-      await fetch(GAS_API_URL, {
+      const response = await fetch(GAS_API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
@@ -261,10 +265,20 @@
           status: newStatus
         })
       });
+      const res = await response.json();
+      if (!res.success) {
+        alert('試算表狀態更新失敗：' + (res.message || '未知錯誤'));
+      }
     } catch (err) {
-      console.error('背景狀態寫入失敗，下次輪詢將自動校正：', err);
+      console.error('背景狀態寫入失敗：', err);
     } finally {
+      // 寫入完成後解除 syncing，並保留 5 秒緩衝期讓 GAS 快取同步
+      if (pendingLocks[orderId]) {
+        pendingLocks[orderId].syncing = false;
+        pendingLocks[orderId].timestamp = Date.now();
+      }
       dot.classList.remove('syncing');
+      document.getElementById('syncStatus').innerText = '已寫入雲端';
     }
   }
 </script>
