@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>即時接單與取餐叫號看板</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: #121214; color: #fff; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+    /* 頂部標題與控制列 */
+    .top-bar { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; background: #1c1c1e; border-bottom: 1px solid #333; }
+    .top-bar h1 { margin: 0; font-size: 24px; letter-spacing: 1px; }
+    .controls { display: flex; align-items: center; gap: 12px; }
+    .status-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #34c759; margin-right: 6px; }
+    .sync-text { font-size: 14px; color: #aaa; }
+    .btn { border: none; padding: 10px 16px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; }
+    .btn-voice { background: #ff9500; color: #fff; }
+    .btn-voice.enabled { background: #34c759; }
+    .btn-mode { background: #3a3a3c; color: #fff; }
+
+    /* 雙欄主看板區 */
+    .board { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 20px; overflow: hidden; }
+    .column { background: #1c1c1e; border-radius: 16px; display: flex; flex-direction: column; overflow: hidden; border: 2px solid #2c2c2e; }
+    .column.ready-col { border-color: #34c759; }
+
+    .col-header { padding: 18px; text-align: center; font-size: 26px; font-weight: 800; letter-spacing: 2px; }
+    .prep-col .col-header { background: #2c2c2e; color: #ffd60a; }
+    .ready-col .col-header { background: #34c759; color: #000; }
+
+    .card-grid { flex: 1; padding: 18px; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); grid-auto-rows: min-content; gap: 16px; overflow-y: auto; }
+    
+    /* 號碼卡片樣式 */
+    .ticket { background: #2c2c2e; border-radius: 14px; padding: 16px; text-align: center; border: 1px solid #444; display: flex; flex-direction: column; justify-content: space-between; }
+    .ready-col .ticket { background: #132a1c; border: 2px solid #34c759; animation: pulse 2s infinite; }
+    
+    .ticket-num { font-size: 56px; font-weight: 900; line-height: 1.1; margin: 4px 0; }
+    .prep-col .ticket-num { color: #ffd60a; }
+    .ready-col .ticket-num { color: #34c759; }
+    
+    .ticket-member { font-size: 15px; color: #bbb; margin-bottom: 6px; }
+    .ticket-items { font-size: 14px; color: #ddd; background: rgba(0,0,0,0.3); padding: 8px; border-radius: 8px; text-align: left; white-space: pre-line; margin-bottom: 10px; }
+
+    /* 店員操作按鈕區（顧客全螢幕模式下會自動隱藏） */
+    .staff-actions { display: flex; gap: 8px; margin-top: auto; }
+    .btn-call { flex: 1; background: #34c759; color: #000; border: none; padding: 12px 8px; border-radius: 8px; font-size: 16px; font-weight: 800; cursor: pointer; }
+    .btn-recall { flex: 1; background: #007aff; color: #fff; border: none; padding: 10px 6px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; }
+    .btn-done { flex: 1; background: #636366; color: #fff; border: none; padding: 10px 6px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; }
+
+    /* 純顧客看板模式隱藏操作按鈕與明細 */
+    body.customer-only .staff-actions,
+    body.customer-only .ticket-items { display: none; }
+    body.customer-only .ticket-num { font-size: 72px; padding: 16px 0; }
+
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(52, 199, 89, 0.5); }
+      70% { box-shadow: 0 0 0 12px rgba(52, 199, 89, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(52, 199, 89, 0); }
+    }
+  </style>
+</head>
+<body>
+
+<div class="top-bar">
+  <h1>🔔 取餐叫號看板</h1>
+  <div class="controls">
+    <span class="sync-text"><span class="status-dot"></span><span id="syncStatus">連線中...</span></span>
+    <button id="voiceBtn" class="btn btn-voice" onclick="enableVoice()">🔇 點此開啟語音叫號</button>
+    <button id="modeBtn" class="btn btn-mode" onclick="toggleCustomerMode()">切換純顧客看板</button>
+  </div>
+</div>
+
+<div class="board">
+  <!-- 左欄：準備中（已接單） -->
+  <div class="column prep-col">
+    <div class="col-header">👨‍🍳 餐點準備中</div>
+    <div class="card-grid" id="prepGrid"></div>
+  </div>
+
+  <!-- 右欄：請取餐（叫號區） -->
+  <div class="column ready-col">
+    <div class="col-header">✅ 請取餐 (叫號)</div>
+    <div class="card-grid" id="readyGrid"></div>
+  </div>
+</div>
+
+<script>
+  // ⚠️ 請將下方引號內的網址，替換為您部署的 Google Apps Script 網頁應用程式網址！
+  const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz52F8ci4G9V_I_6IMRpAI7tC-LRSTywS1-llfQIcgyNRf3nLj7Rl218TegDz6Cdy8q/exec";
+
+  let voiceEnabled = false;
+  let lastKnownReadyIds = new Set();
+  let isFirstLoad = true;
+
+  window.onload = () => {
+    fetchQueue();
+    // 每 4 秒自動向試算表同步一次最新接單與叫號狀態
+    setInterval(fetchQueue, 4000);
+  };
+
+  // iPad / 瀏覽器安全限制：必須由使用者手動點擊一次按鈕解鎖語音引擎
+  function enableVoice() {
+    voiceEnabled = true;
+    const btn = document.getElementById('voiceBtn');
+    btn.innerText = '🔊 語音叫號已開啟';
+    btn.classList.add('enabled');
+    speakText('語音叫號系統已啟動');
+  }
+
+  function toggleCustomerMode() {
+    document.body.classList.toggle('customer-only');
+    const isCustomer = document.body.classList.contains('customer-only');
+    document.getElementById('modeBtn').innerText = isCustomer ? '顯示店員操作鈕' : '切換純顧客看板';
+  }
+
+  // 中文語音播報（如：「請 003 號取餐」）
+  function speakText(text) {
+    if (!voiceEnabled || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'zh-TW';
+    utter.rate = 0.95;
+    window.speechSynthesis.speak(utter);
+  }
+
+  function announceNumber(callNumber, memberName) {
+    const digits = callNumber.split('').join(' ');
+    const namePart = memberName ? `，${memberName}` : '';
+    speakText(`請 ${digits} 號${namePart}，前來取餐`);
+  }
+
+  async function fetchQueue() {
+    if (GAS_API_URL.includes("請貼上您的部署ID")) {
+      document.getElementById('syncStatus').innerText = '請先設定 GAS_API_URL';
+      return;
+    }
+
+    try {
+      const response = await fetch(`${GAS_API_URL}?action=getQueue`);
+      const res = await response.json();
+      if (!res.success) return;
+
+      renderBoard(res.orders || []);
+      const now = new Date();
+      document.getElementById('syncStatus').innerText = `已同步 (${now.toTimeString().slice(0, 8)})`;
+    } catch (err) {
+      document.getElementById('syncStatus').innerText = '同步重試中...';
+    }
+  }
+
+  function renderBoard(orders) {
+    const prepGrid = document.getElementById('prepGrid');
+    const readyGrid = document.getElementById('readyGrid');
+    prepGrid.innerHTML = '';
+    readyGrid.innerHTML = '';
+
+    const currentReadyIds = new Set();
+
+    orders.forEach(order => {
+      if (order.status === '請取餐') {
+        currentReadyIds.add(order.orderId);
+        // 若另一台裝置剛把某張單切換為「請取餐」，此看板也會自動語音播報
+        if (!isFirstLoad && !lastKnownReadyIds.has(order.orderId)) {
+          announceNumber(order.callNumber, order.memberName);
+        }
+
+        readyGrid.innerHTML += `
+          <div class="ticket">
+            <div>
+              <div class="ticket-num">${order.callNumber}</div>
+              <div class="ticket-member">${order.memberName ? '👤 ' + order.memberName : '現場顧客'}</div>
+              <div class="ticket-items">${order.items}</div>
+            </div>
+            <div class="staff-actions">
+              <button class="btn-recall" onclick="announceNumber('${order.callNumber}', '${order.memberName}')">🔊 重複叫號</button>
+              <button class="btn-done" onclick="changeStatus('${order.orderId}', '已完成')">✔ 已取餐</button>
+            </div>
+          </div>`;
+      } else {
+        prepGrid.innerHTML += `
+          <div class="ticket">
+            <div>
+              <div class="ticket-num">${order.callNumber}</div>
+              <div class="ticket-member">${order.memberName ? '👤 ' + order.memberName : '現場顧客'} (${order.time})</div>
+              <div class="ticket-items">${order.items}</div>
+            </div>
+            <div class="staff-actions">
+              <button class="btn-call" onclick="callOrder('${order.orderId}', '${order.callNumber}', '${order.memberName}')">🔔 完成並叫號</button>
+            </div>
+          </div>`;
+      }
+    });
+
+    lastKnownReadyIds = currentReadyIds;
+    isFirstLoad = false;
+  }
+
+  async function callOrder(orderId, callNumber, memberName) {
+    announceNumber(callNumber, memberName);
+    await changeStatus(orderId, '請取餐');
+  }
+
+  async function changeStatus(orderId, newStatus) {
+    document.getElementById('syncStatus').innerText = '更新狀態中...';
+    try {
+      await fetch(GAS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'updateStatus',
+          orderId: orderId,
+          status: newStatus
+        })
+      });
+      await fetchQueue();
+    } catch (err) {
+      alert('狀態更新失敗：' + err.message);
+    }
+  }
+</script>
+</body>
+</html>
