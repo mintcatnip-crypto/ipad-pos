@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>POS 收銀台 (Brother QL-820NWB / DK-11208 專用版)</title>
+  <title>POS 收銀台 (Brother QL-820NWB Wi-Fi / 傳統藍牙版)</title>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -14,11 +14,11 @@
     .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
     .header h2 { margin: 0; font-size: 20px; }
     .badge-model { background: #1c1c1e; color: #ffd60a; font-size: 12px; padding: 3px 8px; border-radius: 6px; vertical-align: middle; margin-left: 6px; }
-    .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn-group { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .btn-sync { background: #5856d6; color: #fff; border: none; padding: 10px 14px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; }
-    .btn-bt { background: #007aff; color: #fff; border: none; padding: 10px 14px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; }
+    .btn-wifi { background: #007aff; color: #fff; border: none; padding: 10px 14px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; }
     .btn-serial { background: #32ade6; color: #fff; border: none; padding: 10px 14px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; }
-    .btn-bt.connected, .btn-serial.connected { background: #34c759 !important; }
+    .btn-wifi.connected, .btn-serial.connected { background: #34c759 !important; }
     
     /* 分類頁籤 */
     .category-bar { display: flex; gap: 8px; margin-bottom: 12px; overflow-x: auto; padding-bottom: 4px; }
@@ -71,11 +71,14 @@
     .btn-pay { background: #ff9500; color: #fff; border: none; padding: 14px; border-radius: 10px; font-size: 19px; font-weight: bold; width: 100%; cursor: pointer; }
     .btn-clear { background: #e5e5ea; color: #333; border: none; padding: 8px; border-radius: 8px; margin-bottom: 8px; width: 100%; font-weight: 600; font-size: 14px; cursor: pointer; }
 
-    /* 相機掃描彈窗 */
-    #scannerModal { position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: none; flex-direction: column; justify-content: center; align-items: center; z-index: 1000; padding: 20px; }
-    .scanner-card { background: #fff; border-radius: 16px; padding: 16px; width: 100%; max-width: 420px; text-align: center; }
+    /* Wi-Fi 設定與相機掃描彈窗 */
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: none; flex-direction: column; justify-content: center; align-items: center; z-index: 1000; padding: 20px; }
+    .modal-card { background: #fff; border-radius: 16px; padding: 20px; width: 100%; max-width: 440px; text-align: center; }
     #reader { width: 100%; border-radius: 10px; overflow: hidden; margin: 12px 0; }
-    .btn-close-scan { background: #ff3b30; color: #fff; border: none; padding: 12px 24px; border-radius: 8px; font-size: 16px; font-weight: bold; width: 100%; cursor: pointer; }
+    .btn-close-scan { background: #ff3b30; color: #fff; border: none; padding: 12px 24px; border-radius: 8px; font-size: 16px; font-weight: bold; width: 100%; cursor: pointer; margin-top: 8px; }
+    .wifi-input { width: 100%; padding: 10px 12px; border: 1.5px solid #ccc; border-radius: 8px; font-size: 16px; margin: 8px 0; text-align: center; font-weight: bold; }
+    .btn-save-wifi { background: #34c759; color: #fff; border: none; padding: 12px; border-radius: 8px; font-size: 16px; font-weight: bold; width: 100%; cursor: pointer; }
+    .wifi-help { font-size: 13px; color: #555; text-align: left; background: #f4f5f7; padding: 10px; border-radius: 8px; margin-top: 10px; line-height: 1.5; }
 
     /* 載入遮罩 */
     #loadingOverlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); color: #fff; display: flex; justify-content: center; align-items: center; font-size: 20px; font-weight: bold; z-index: 999; }
@@ -85,11 +88,30 @@
 
 <div id="loadingOverlay">正在從 Google 試算表載入商品...</div>
 
-<div id="scannerModal">
-  <div class="scanner-card">
+<!-- 相機掃描彈窗 -->
+<div id="scannerModal" class="modal-backdrop">
+  <div class="modal-card">
     <h3 style="margin:0;">請將會員卡條碼對準鏡頭</h3>
     <div id="reader"></div>
     <button class="btn-close-scan" onclick="stopScanner()">取消掃描</button>
+  </div>
+</div>
+
+<!-- Wi-Fi 網路列印設定彈窗 -->
+<div id="wifiModal" class="modal-backdrop">
+  <div class="modal-card">
+    <h3 style="margin:0 0 8px 0;">📶 設定 QL-820NWB Wi-Fi 連線</h3>
+    <div style="font-size:14px; color:#666;">請輸入印表機螢幕上的 Wi-Fi IP 位址：</div>
+    <input type="text" id="printerIpInput" class="wifi-input" placeholder="例如：192.168.1.150">
+    <div style="font-size:13px; color:#666; margin-top:4px;">本機 Wi-Fi 橋接器網址 (預設免改)：</div>
+    <input type="text" id="bridgeUrlInput" class="wifi-input" value="http://127.0.0.1:9100/print" style="font-size:14px;">
+    <button class="btn-save-wifi" onclick="saveAndTestWifi()">儲存並測試連線</button>
+    <button class="btn-close-scan" style="background:#8e8e93;" onclick="closeWifiModal()">關閉</button>
+    <div class="wifi-help">
+      <strong>💡 Wi-Fi 連線說明：</strong><br>
+      1. 在 QL-820NWB 面板按「Menu > WLAN > Infrastructure」連上同一台 Wi-Fi，並查看 <b>IP Address</b>。<br>
+      2. 在電腦執行隨附的 <code>ql820_wifi_bridge.py</code>，網頁即可透過 Wi-Fi 秒印貼紙！
+    </div>
   </div>
 </div>
 
@@ -98,8 +120,8 @@
     <h2>點餐收銀台 <span class="badge-model">QL-820NWB / DK-11208</span></h2>
     <div class="btn-group">
       <button id="syncBtn" class="btn-sync" onclick="initPosSystem(true)">↻ 強制同步</button>
-      <button id="btBtn" class="btn-bt" onclick="connectPrinter()">藍牙連線 (BLE)</button>
-      <button id="serialBtn" class="btn-serial" onclick="connectSerialPrinter()">電腦序列埠 (COM)</button>
+      <button id="wifiBtn" class="btn-wifi" onclick="openWifiModal()">📶 Wi-Fi 連線</button>
+      <button id="serialBtn" class="btn-serial" onclick="connectClassicBluetoothSerial()">🔵 傳統藍牙 (COM)</button>
     </div>
   </div>
   <div class="category-bar" id="categoryBar"></div>
@@ -156,23 +178,29 @@
 
 <script>
   // ⚠️ 請將下方引號內的網址，替換為您部署的 Google Apps Script 網頁應用程式網址！
-  const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz52F8ci4G9V_I_6IMRpAI7tC-LRSTywS1-llfQIcgyNRf3nLj7Rl218TegDz6Cdy8q/exec";
+  const GAS_API_URL = "https://script.google.com/macros/s/請貼上您的部署ID/exec";
   const LOCAL_CACHE_KEY = "POS_LOCAL_CACHE_V1";
+  const WIFI_CFG_KEY = "QL820_WIFI_CONFIG_V1";
 
   let allProducts = [];
-  let membersMap = {}; // 本機會員快取字典
+  let membersMap = {};
   let currentCategory = '全部';
   let cart = [];
   let currentMember = null;
   let redeemPoints = 0;
   
-  let printCharacteristic = null;
+  // 連線狀態：支援 'wifi' 或 'serial' (傳統藍牙 SPP 虛擬 COM 埠)
+  let connectionMode = null; 
+  let wifiConfig = { ip: '', bridgeUrl: 'http://127.0.0.1:9100/print' };
   let serialWriter = null;
   let html5QrCode = null;
 
-  window.onload = () => initPosSystem(false);
+  window.onload = () => {
+    restoreWifiConfig();
+    initPosSystem(false);
+  };
 
-  // --- 1. 秒開架構（含資料結構驗證與自動清除壞快取） ---
+  // --- 1. 秒開架構 ---
   async function initPosSystem(forceRefresh) {
     if (GAS_API_URL.includes("請貼上您的部署ID")) {
       hideLoading();
@@ -202,9 +230,7 @@
       }
     }
 
-    if (!hasValidCache) {
-      showLoading('正在同步最新試算表資料...');
-    }
+    if (!hasValidCache) showLoading('正在同步最新試算表資料...');
 
     try {
       const url = `${GAS_API_URL}?action=getInitData${forceRefresh ? '&force=1' : ''}`;
@@ -229,7 +255,7 @@
     }
   }
 
-  // --- 2. 全局實體條碼槍監聽 ---
+  // --- 2. 實體條碼槍監聽 ---
   let barcodeBuffer = '';
   let barcodeTimer = null;
   document.addEventListener('keydown', (e) => {
@@ -247,7 +273,7 @@
     }
   });
 
-  // --- 3. 相機掃描與 0 延遲本機會員查詢 ---
+  // --- 3. 相機掃描與會員查詢 ---
   function startScanner() {
     document.getElementById('scannerModal').style.display = 'flex';
     html5QrCode = new Html5Qrcode("reader");
@@ -320,7 +346,7 @@
     updateTotals();
   }
 
-  // --- 4. 點數折抵計算 ---
+  // --- 4. 點數與金額計算 ---
   function getSubtotal() {
     return cart.reduce((sum, item) => sum + item.price * item.qty, 0);
   }
@@ -453,97 +479,145 @@
     updateTotals();
   }
 
-  // --- 6. Brother QL-820NWB 藍牙 BLE 與電腦 COM 序列埠連線 ---
-  async function connectPrinter() {
-    if (!('bluetooth' in navigator)) {
-      return alert('此瀏覽器不支援 Web Bluetooth（iPad 請使用 Bluefy，電腦請使用 Chrome 或 Edge）。');
-    }
-    try {
-      const optionalServices = [
-        '0000ff00-0000-1000-8000-00805f9b34fb',
-        '49535343-fe7d-4ae5-8fa9-9fafd205e455',
-        '000018f0-0000-1000-8000-00805f9b34fb',
-        'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
-        '0000180a-0000-1000-8000-00805f9b34fb'
-      ];
-      const device = await navigator.bluetooth.requestDevice({
-        acceptAllDevices: true,
-        optionalServices: optionalServices
-      });
-      const server = await device.gatt.connect();
-      const services = await server.getPrimaryServices();
-
-      for (const service of services) {
-        const characteristics = await service.getCharacteristics();
-        for (const char of characteristics) {
-          if (char.properties.write || char.properties.writeWithoutResponse) {
-            printCharacteristic = char;
-            serialWriter = null;
-            break;
-          }
+  // --- 6A. Wi-Fi 網路連線設定與測試 ---
+  function restoreWifiConfig() {
+    const saved = localStorage.getItem(WIFI_CFG_KEY);
+    if (saved) {
+      try {
+        wifiConfig = JSON.parse(saved);
+        if (wifiConfig.ip) {
+          document.getElementById('printerIpInput').value = wifiConfig.ip;
+          document.getElementById('bridgeUrlInput').value = wifiConfig.bridgeUrl || 'http://127.0.0.1:9100/print';
+          setConnectedUI('wifi', `Wi-Fi: ${wifiConfig.ip}`);
         }
-        if (printCharacteristic) break;
-      }
-
-      if (printCharacteristic) {
-        const btBtn = document.getElementById('btBtn');
-        btBtn.innerText = `BLE已連：${device.name || 'QL-820NWB'}`;
-        btBtn.classList.add('connected');
-        
-        const serialBtn = document.getElementById('serialBtn');
-        serialBtn.innerText = '電腦序列埠 (COM)';
-        serialBtn.classList.remove('connected');
-      } else {
-        alert('找不到 BLE 可寫入特徵值，若使用 Windows 電腦請改點「電腦序列埠 (COM)」按鈕。');
-      }
-    } catch (err) {
-      alert('BLE 連線失敗：' + err.message);
+      } catch (e) {}
     }
   }
 
-  async function connectSerialPrinter() {
+  function openWifiModal() {
+    document.getElementById('wifiModal').style.display = 'flex';
+  }
+  function closeWifiModal() {
+    document.getElementById('wifiModal').style.display = 'none';
+  }
+
+  async function saveAndTestWifi() {
+    const ip = document.getElementById('printerIpInput').value.trim();
+    const bridgeUrl = document.getElementById('bridgeUrlInput').value.trim() || 'http://127.0.0.1:9100/print';
+    if (!ip) return alert('請輸入 QL-820NWB 的 Wi-Fi IP 位址！');
+
+    wifiConfig = { ip, bridgeUrl };
+    localStorage.setItem(WIFI_CFG_KEY, JSON.stringify(wifiConfig));
+
+    try {
+      // 測試橋接器是否正在運作
+      const pingRes = await fetch(bridgeUrl.replace('/print', '/ping'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ip: ip })
+      });
+      const data = await pingRes.json();
+      if (data.success) {
+        setConnectedUI('wifi', `Wi-Fi: ${ip}`);
+        closeWifiModal();
+        alert(`成功連上 QL-820NWB (${ip})！`);
+      } else {
+        alert('橋接器已啟動，但連不到印表機 IP：' + data.message);
+      }
+    } catch (err) {
+      setConnectedUI('wifi', `Wi-Fi: ${ip} (待啟動橋接)`);
+      closeWifiModal();
+      alert('已儲存 IP 位址！請確認電腦有執行 ql820_wifi_bridge.py 即可開始列印。');
+    }
+  }
+
+  // --- 6B. 傳統藍牙 SPP（Windows 虛擬 COM 序列埠）連線 ---
+  async function connectClassicBluetoothSerial() {
     if (!('serial' in navigator)) {
-      return alert('此瀏覽器不支援序列埠連線，請在電腦上使用 Google Chrome 或 Edge 瀏覽器。');
+      return alert('此瀏覽器不支援傳統藍牙序列埠（請在 Windows 電腦使用 Chrome 或 Edge，並先於系統藍牙配對 QL-820NWB）。');
     }
     try {
-      const port = await navigator.serial.requestPort();
+      // 過濾出藍牙標準序列埠服務 (SPP UUID: 00001101) 或讓使用者選擇傳出 COM 埠
+      const port = await navigator.serial.requestPort({
+        allowedBluetoothServiceClassIds: ['00001101-0000-1000-8000-00805f9b34fb']
+      });
       await port.open({ baudRate: 115200 });
       serialWriter = port.writable.getWriter();
-      printCharacteristic = null;
-
-      const serialBtn = document.getElementById('serialBtn');
-      serialBtn.innerText = 'COM 埠已連線';
-      serialBtn.classList.add('connected');
-
-      const btBtn = document.getElementById('btBtn');
-      btBtn.innerText = '藍牙連線 (BLE)';
-      btBtn.classList.remove('connected');
+      setConnectedUI('serial', '傳統藍牙已連線');
     } catch (err) {
-      alert('序列埠連線失敗：' + err.message);
+      // 若瀏覽器不支援藍牙 UUID 過濾則退回一般序列埠選擇器
+      if (err.name === 'TypeError') {
+        try {
+          const port = await navigator.serial.requestPort();
+          await port.open({ baudRate: 115200 });
+          serialWriter = port.writable.getWriter();
+          setConnectedUI('serial', '傳統藍牙已連線');
+          return;
+        } catch (e2) {
+          err = e2;
+        }
+      }
+      alert('傳統藍牙連線失敗：' + err.message + '\n\n💡 提示：Windows 藍牙配對會產生「傳出」與「傳入」兩個 COM 埠，請選擇「傳出 (Outgoing)」的那一個！');
     }
   }
 
-  // 具備緩衝區防溢位機制的傳輸函式
+  function setConnectedUI(mode, labelText) {
+    connectionMode = mode;
+    const wifiBtn = document.getElementById('wifiBtn');
+    const serialBtn = document.getElementById('serialBtn');
+
+    if (mode === 'wifi') {
+      wifiBtn.innerText = `📶 ${labelText}`;
+      wifiBtn.classList.add('connected');
+      serialBtn.innerText = '🔵 傳統藍牙 (COM)';
+      serialBtn.classList.remove('connected');
+    } else if (mode === 'serial') {
+      serialBtn.innerText = `🟢 ${labelText}`;
+      serialBtn.classList.add('connected');
+      wifiBtn.innerText = '📶 Wi-Fi 連線';
+      wifiBtn.classList.remove('connected');
+    }
+  }
+
+  // --- 6C. 雙通道發送列印資料 ---
   async function sendToPrinter(fullPayload) {
-    if (serialWriter) {
-      await serialWriter.write(fullPayload);
-    } else if (printCharacteristic) {
-      const chunkSize = 180;
+    if (connectionMode === 'wifi' && wifiConfig.ip) {
+      // 透過本機 Python Wi-Fi 橋接器轉送至 QL-820NWB TCP Port 9100
+      // 將 Uint8Array 轉為 Base64 傳送
+      let binary = '';
+      const len = fullPayload.byteLength;
+      for (let i = 0; i < len; i++) {
+        binary += String.fromCharCode(fullPayload[i]);
+      }
+      const b64Data = window.btoa(binary);
+
+      const response = await fetch(wifiConfig.bridgeUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ip: wifiConfig.ip,
+          port: 9100,
+          dataBase64: b64Data
+        })
+      });
+      const res = await response.json();
+      if (!res.success) {
+        throw new Error(res.message || 'Wi-Fi 傳送失敗');
+      }
+    } else if (connectionMode === 'serial' && serialWriter) {
+      // 透過傳統藍牙虛擬 COM 埠分塊寫入
+      const chunkSize = 512;
       for (let i = 0; i < fullPayload.length; i += chunkSize) {
         const chunk = fullPayload.slice(i, i + chunkSize);
-        if (printCharacteristic.properties.writeWithoutResponse) {
-          await printCharacteristic.writeValueWithoutResponse(chunk);
-        } else {
-          await printCharacteristic.writeValue(chunk);
-        }
-        await new Promise(r => setTimeout(r, 15));
+        await serialWriter.write(chunk);
+        await new Promise(r => setTimeout(r, 10));
       }
     } else {
-      throw new Error('尚未連接任何標籤機');
+      throw new Error('尚未連接 QL-820NWB（請先點選 Wi-Fi 連線 或 傳統藍牙）');
     }
   }
 
-  // --- 7. 結帳、更新快取、寫入雲端與列印貼紙 ---
+  // --- 7. 結帳與列印貼紙 ---
   async function checkoutAndPrint() {
     if (cart.length === 0) return alert('購物車是空的！');
     
@@ -578,7 +652,7 @@
         }
       }
 
-      if (printCharacteristic || serialWriter) {
+      if (connectionMode) {
         showLoading('存檔成功，正在傳送至 QL-820NWB 列印貼紙...');
         try {
           await printReceipt(
@@ -613,12 +687,11 @@
     }
   }
 
-  // --- 8. 專為 Brother QL-820NWB + DK-11208 (38mm x 90mm) 設計的貼紙收據引擎 ---
+  // --- 8. Brother QL-820NWB + DK-11208 (38mm x 90mm) 貼紙收據引擎 ---
   async function printReceipt(callNumber, orderId, timeStr, items, subtotal, usedPoints, finalTotal, member, earnedPoints, updatedPoints) {
     const canvas = document.getElementById('receiptCanvas');
     const ctx = canvas.getContext('2d');
     
-    // DK-11208 (38mm x 90mm) 固定像素尺寸：有效寬度 413 px，高度設為 980 px 預留邊距防標籤錯誤
     const printableWidth = 413;
     const height = 980; 
     
@@ -640,7 +713,7 @@
     ctx.font = 'bold 52px sans-serif';
     ctx.fillText(callNumber || '001', printableWidth / 2, 92);
 
-    // 3. 恢復靠左對齊與黑字，繪製訂單明細
+    // 3. 繪製訂單明細
     ctx.textAlign = 'left';
     ctx.fillStyle = '#000000';
     ctx.font = '19px sans-serif';
@@ -690,32 +763,28 @@
 
     // 4. 轉換為 Brother QL-820NWB 定型貼紙 Raster 封包
     const imgData = ctx.getImageData(0, 0, printableWidth, height).data;
-    const totalBytesPerRow = 90; // Brother QL 系列固定每行 90 bytes (720 dots)
-    const rightMarginDots = 12;  // DK-11208 右側硬體邊距偏移量
+    const totalBytesPerRow = 90;
+    const rightMarginDots = 12;
     const commands = [];
 
-    // 清除緩衝區 (200 個 0x00) + 初始化 (ESC @) + 切換 Raster 模式 (ESC i a 0x01)
     for (let i = 0; i < 200; i++) commands.push(0x00);
     commands.push(0x1B, 0x40);
     commands.push(0x1B, 0x69, 0x61, 0x01);
 
-    // 設定 DK-11208 紙張資訊 (ESC i z)
     commands.push(
       0x1B, 0x69, 0x7A,
-      0x86, // 有效旗標：紙張類型 + 寬度 + 高度 + 行數
-      0x0B, // 0x0B = 定型標籤貼紙 (Die-cut label)
-      0x26, // 0x26 = 38mm
-      0x5A, // 0x5A = 90mm
+      0x86,
+      0x0B,
+      0x26,
+      0x5A,
       height & 0xFF, (height >> 8) & 0xFF, (height >> 16) & 0xFF, (height >> 24) & 0xFF,
       0x00, 0x00
     );
 
-    // 開啟自動裁切 (每張印完自動切斷) 與定型標籤邊界歸零
     commands.push(0x1B, 0x69, 0x4D, 0x40);
     commands.push(0x1B, 0x69, 0x4B, 0x08);
     commands.push(0x1B, 0x69, 0x64, 0x00, 0x00);
 
-    // 逐行寫入 90 bytes 點陣資料
     for (let row = 0; row < height; row++) {
       commands.push(0x67, 0x00, totalBytesPerRow);
       const rowBuffer = new Uint8Array(totalBytesPerRow);
@@ -737,7 +806,6 @@
       }
     }
 
-    // 結束並列印單張貼紙 (0x1A)
     commands.push(0x1A);
 
     const fullPayload = new Uint8Array(commands);
