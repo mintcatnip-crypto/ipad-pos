@@ -445,7 +445,7 @@
   }
 
   function changeQty(id, delta) {
-    const idx = cart.findIndex(i => i.id === id);
+    const idx = cart.findIndex(i => String(i.id) === String(id));
     if (idx === -1) return;
     cart[idx].qty += delta;
     if (cart[idx].qty <= 0) cart.splice(idx, 1);
