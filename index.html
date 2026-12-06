@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>iPad / 電腦 藍牙 POS 系統 (含取餐叫號)</title>
+  <title>POS 藍牙收銀系統 (58mm 出單機版)</title>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -16,8 +16,7 @@
     .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
     .btn-sync { background: #5856d6; color: #fff; border: none; padding: 10px 14px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; }
     .btn-bt { background: #007aff; color: #fff; border: none; padding: 10px 14px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; }
-    .btn-serial { background: #32ade6; color: #fff; border: none; padding: 10px 14px; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; }
-    .btn-bt.connected, .btn-serial.connected { background: #34c759 !important; }
+    .btn-bt.connected { background: #34c759 !important; }
     
     /* 分類頁籤 */
     .category-bar { display: flex; gap: 8px; margin-bottom: 12px; overflow-x: auto; padding-bottom: 4px; }
@@ -98,7 +97,6 @@
     <div class="btn-group">
       <button id="syncBtn" class="btn-sync" onclick="initPosSystem(true)">↻ 強制同步</button>
       <button id="btBtn" class="btn-bt" onclick="connectPrinter()">藍牙連線 (BLE)</button>
-      <button id="serialBtn" class="btn-serial" onclick="connectSerialPrinter()">電腦序列埠 (COM)</button>
     </div>
   </div>
   <div class="category-bar" id="categoryBar"></div>
@@ -155,7 +153,7 @@
 
 <script>
   // ⚠️ 請將下方引號內的網址，替換為您部署的 Google Apps Script 網頁應用程式網址！
-  const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz52F8ci4G9V_I_6IMRpAI7tC-LRSTywS1-llfQIcgyNRf3nLj7Rl218TegDz6Cdy8q/exec";
+  const GAS_API_URL = "https://script.google.com/macros/s/請貼上您的部署ID/exec";
   const LOCAL_CACHE_KEY = "POS_LOCAL_CACHE_V1";
 
   let allProducts = [];
@@ -166,7 +164,6 @@
   let redeemPoints = 0;
   
   let printCharacteristic = null;
-  let serialWriter = null;
   let html5QrCode = null;
 
   window.onload = () => initPosSystem(false);
@@ -452,7 +449,7 @@
     updateTotals();
   }
 
-  // --- 6. 出單機連線（BLE 藍牙 & 電腦 COM 序列埠） ---
+  // --- 6. 出單機藍牙連線 (BLE) ---
   async function connectPrinter() {
     if (!('bluetooth' in navigator)) {
       return alert('此瀏覽器不支援 Web Bluetooth（iPad 請使用 Bluefy，電腦請使用 Chrome 或 Edge）。');
@@ -475,7 +472,6 @@
         for (const char of characteristics) {
           if (char.properties.write || char.properties.writeWithoutResponse) {
             printCharacteristic = char;
-            serialWriter = null;
             break;
           }
         }
@@ -486,56 +482,25 @@
         const btBtn = document.getElementById('btBtn');
         btBtn.innerText = `BLE已連：${device.name || '出單機'}`;
         btBtn.classList.add('connected');
-        
-        const serialBtn = document.getElementById('serialBtn');
-        serialBtn.innerText = '電腦序列埠 (COM)';
-        serialBtn.classList.remove('connected');
       } else {
-        alert('找不到 BLE 可寫入特徵值，若使用 Windows 電腦請改點「電腦序列埠 (COM)」按鈕。');
+        alert('找不到藍牙可寫入通道，請確認出單機支援 BLE 連線。');
       }
     } catch (err) {
       alert('BLE 連線失敗：' + err.message);
     }
   }
 
-  async function connectSerialPrinter() {
-    if (!('serial' in navigator)) {
-      return alert('此瀏覽器不支援序列埠連線，請在電腦上使用 Google Chrome 或 Edge 瀏覽器。');
-    }
-    try {
-      const port = await navigator.serial.requestPort();
-      await port.open({ baudRate: 9600 });
-      serialWriter = port.writable.getWriter();
-      printCharacteristic = null;
-
-      const serialBtn = document.getElementById('serialBtn');
-      serialBtn.innerText = 'COM 埠已連線';
-      serialBtn.classList.add('connected');
-
-      const btBtn = document.getElementById('btBtn');
-      btBtn.innerText = '藍牙連線 (BLE)';
-      btBtn.classList.remove('connected');
-    } catch (err) {
-      alert('序列埠連線失敗：' + err.message);
-    }
-  }
-
   async function sendToPrinter(fullPayload) {
-    if (serialWriter) {
-      await serialWriter.write(fullPayload);
-    } else if (printCharacteristic) {
-      const chunkSize = 100;
-      for (let i = 0; i < fullPayload.length; i += chunkSize) {
-        const chunk = fullPayload.slice(i, i + chunkSize);
-        if (printCharacteristic.properties.writeWithoutResponse) {
-          await printCharacteristic.writeValueWithoutResponse(chunk);
-        } else {
-          await printCharacteristic.writeValue(chunk);
-        }
-        await new Promise(r => setTimeout(r, 10));
+    if (!printCharacteristic) throw new Error('尚未連接藍牙出單機');
+    const chunkSize = 100;
+    for (let i = 0; i < fullPayload.length; i += chunkSize) {
+      const chunk = fullPayload.slice(i, i + chunkSize);
+      if (printCharacteristic.properties.writeWithoutResponse) {
+        await printCharacteristic.writeValueWithoutResponse(chunk);
+      } else {
+        await printCharacteristic.writeValue(chunk);
       }
-    } else {
-      throw new Error('尚未連接任何出單機');
+      await new Promise(r => setTimeout(r, 10));
     }
   }
 
@@ -574,7 +539,7 @@
         }
       }
 
-      if (printCharacteristic || serialWriter) {
+      if (printCharacteristic) {
         showLoading('存檔成功，正在列印收據...');
         try {
           await printReceipt(
@@ -609,11 +574,11 @@
     }
   }
 
-  // --- 8. 通用 58mm 連續紙出單機列印引擎（含頂部超大黑底白字取餐號碼牌） ---
+  // --- 8. 通用 58mm 連續紙出單機列印引擎（含頂部超大黑底白字取餐號碼牌 + 自動裁切 + 錢箱脈衝） ---
   async function printReceipt(callNumber, orderId, timeStr, items, subtotal, usedPoints, finalTotal, member, earnedPoints, updatedPoints) {
     const canvas = document.getElementById('receiptCanvas');
     const ctx = canvas.getContext('2d');
-    const width = 384; // 58mm 出單機標準像素寬度
+    const width = 384;
     const lineHeight = 32;
     const extraDiscountHeight = usedPoints > 0 ? 58 : 0;
     const extraMemberHeight = member ? 85 : 0;
@@ -706,7 +671,11 @@
       bytesPerRow & 0xFF, (bytesPerRow >> 8) & 0xFF,
       height & 0xFF, (height >> 8) & 0xFF
     ]);
-    const footer = new Uint8Array([0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x41, 0x00]);
+    const footer = new Uint8Array([
+      0x0A, 0x0A, 0x0A, 0x0A,
+      0x1D, 0x56, 0x41, 0x00,
+      0x1B, 0x70, 0x00, 0x19, 0xFA
+    ]);
 
     const fullPayload = new Uint8Array(header.length + rasterData.length + footer.length);
     fullPayload.set(header, 0);
