@@ -181,7 +181,7 @@
 
 <script>
   // ⚠️ 請將下方引號內的網址，替換為您部署的 Google Apps Script 網頁應用程式網址！
-  const GAS_API_URL = "https://script.google.com/macros/s/請貼上您的部署ID/exec";
+  const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz52F8ci4G9V_I_6IMRpAI7tC-LRSTywS1-llfQIcgyNRf3nLj7Rl218TegDz6Cdy8q/exec";
   const LOCAL_CACHE_KEY = "POS_LOCAL_CACHE_V1";
 
   // 標準 ESC/POS 錢箱脈衝指令 (觸發 RJ11 接腳 2 輸出 12V/24V)
