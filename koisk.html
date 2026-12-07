@@ -2,132 +2,262 @@
 <html lang="zh-TW">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>學生點數加值站</title>
+  <!-- 載入輕量級瀏覽器相機 QR Code / 條碼掃描套件 -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
     body {
       font-family: 'Microsoft JhengHei', sans-serif;
       background: #0f172a;
       color: white;
       margin: 0;
-      height: 100vh;
+      min-height: 100vh;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       text-align: center;
-      user-select: none;
+      padding: 16px;
+      box-sizing: border-box;
     }
     .container {
       background: #1e293b;
-      padding: 48px;
+      padding: 32px 28px;
       border-radius: 24px;
       box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
-      width: 85%;
-      max-width: 700px;
+      width: 100%;
+      max-width: 640px;
       border: 2px solid #334155;
     }
     .step-badge {
       display: inline-block;
       background: #3b82f6;
-      padding: 6px 16px;
+      padding: 6px 18px;
       border-radius: 999px;
-      font-size: 18px;
+      font-size: 16px;
       font-weight: bold;
-      margin-bottom: 16px;
+      margin-bottom: 12px;
     }
-    h1 { font-size: 40px; margin: 10px 0 24px 0; }
-    .sub-text { font-size: 22px; color: #94a3b8; }
+    h1 { font-size: 32px; margin: 8px 0 12px 0; }
+    .sub-text { font-size: 18px; color: #94a3b8; margin-bottom: 20px; }
+
+    /* 學生資訊卡 */
     .student-box {
       background: #0f172a;
-      padding: 24px;
+      padding: 18px;
       border-radius: 16px;
-      margin-bottom: 24px;
+      margin-bottom: 18px;
       border: 2px solid #38bdf8;
     }
     .points-display {
-      font-size: 56px;
+      font-size: 48px;
       font-weight: bold;
       color: #facc15;
-      margin: 10px 0;
+      margin: 4px 0 0 0;
     }
-    #status-msg {
-      margin-top: 24px;
-      padding: 16px;
+
+    /* 📷 相機掃描視覺區塊 */
+    .camera-wrapper {
+      background: #0f172a;
+      border: 2px dashed #38bdf8;
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 18px;
+    }
+    #reader {
+      width: 100%;
+      max-width: 360px;
+      margin: 0 auto;
       border-radius: 12px;
-      font-size: 24px;
+      overflow: hidden;
+    }
+    .cam-btn {
+      background: #0284c7;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 10px;
+      font-size: 16px;
       font-weight: bold;
-      min-height: 32px;
+      cursor: pointer;
+      margin-top: 8px;
+    }
+    .cam-btn:hover { background: #0369a1; }
+
+    /* ⌨️ 可見式掃碼槍 / 手動輸入區 */
+    .input-box {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      margin-top: 12px;
+    }
+    #scanner-input {
+      flex: 1;
+      max-width: 360px;
+      padding: 14px 16px;
+      font-size: 20px;
+      text-align: center;
+      border-radius: 12px;
+      border: 2px solid #60a5fa;
+      background: #0f172a;
+      color: #f8fafc;
+      outline: none;
+      letter-spacing: 1px;
+    }
+    #scanner-input:focus {
+      border-color: #facc15;
+      box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.3);
+    }
+    .submit-scan-btn {
+      padding: 14px 22px;
+      font-size: 18px;
+      font-weight: bold;
+      background: #2563eb;
+      color: white;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+    }
+    .submit-scan-btn:hover { background: #1d4ed8; }
+
+    /* 狀態訊息 */
+    #status-msg {
+      margin-top: 18px;
+      padding: 14px;
+      border-radius: 12px;
+      font-size: 20px;
+      font-weight: bold;
+      min-height: 28px;
     }
     .msg-success { background: #065f46; color: #6ee7b7; border: 2px solid #10b981; }
     .msg-error { background: #7f1d1d; color: #fca5a5; border: 2px solid #ef4444; }
     .msg-loading { background: #1e3a8a; color: #93c5fd; }
-    #scanner-input { opacity: 0; position: absolute; top: -100px; }
+
     .reset-btn {
-      margin-top: 24px;
-      padding: 12px 28px;
+      margin-top: 18px;
+      padding: 12px 26px;
       background: #475569;
       color: white;
       border: none;
       border-radius: 10px;
-      font-size: 18px;
+      font-size: 16px;
       cursor: pointer;
     }
+    .reset-btn:hover { background: #64748b; }
   </style>
 </head>
-<body onclick="focusScanner()">
-
-<input type="text" id="scanner-input" autocomplete="off">
+<body>
 
 <div class="container">
   <!-- 階段 1：等待感應學生證 / 會員條碼 -->
   <div id="step1-view">
     <div class="step-badge">步驟 1 / 2</div>
-    <h1>💳 請感應學生證或掃描會員條碼</h1>
-    <p class="sub-text">請將卡片靠近感應區或掃描器下方</p>
+    <h1>💳 請掃描學生證或會員條碼</h1>
+    <p class="sub-text">可使用下方相機鏡頭掃描，或直接刷卡 / 輸入會員編號</p>
   </div>
 
   <!-- 階段 2：等待掃描點數 QR Code -->
   <div id="step2-view" style="display:none;">
     <div class="step-badge" style="background:#10b981;">步驟 2 / 2</div>
     <div class="student-box">
-      <div style="font-size: 28px;" id="st-info">M001 王小明</div>
+      <div style="font-size: 24px;" id="st-info">M001 王小明</div>
       <div class="points-display"><span id="st-points">0</span> 點</div>
     </div>
     <h1>📷 請掃描點數單 QR Code</h1>
-    <p class="sub-text">可連續掃描多張點數單，完成後請按結束</p>
-    <button class="reset-btn" onclick="resetToHome()">完成 / 換下一位同學 (<span id="countdown">15</span>s)</button>
+    <p class="sub-text">將老師給的點數單對準鏡頭或掃碼器（可連續掃描多張）</p>
+  </div>
+
+  <!-- 📷 鏡頭掃描區（常駐顯示於步驟 1 與步驟 2） -->
+  <div class="camera-wrapper">
+    <div id="reader"></div>
+    <button class="cam-btn" id="start-cam-btn" onclick="startCamera()">📷 開啟鏡頭掃描條碼 / QR Code</button>
+    <div style="font-size: 13px; color: #94a3b8; margin-top: 6px;">支援一維學號條碼與點數單 QR Code</div>
+  </div>
+
+  <!-- ⌨️ 可見式掃碼槍 / 手動輸入框 -->
+  <div class="input-box">
+    <input type="text" id="scanner-input" placeholder="請掃碼或輸入編號 (如 M001)" autocomplete="off">
+    <button class="submit-scan-btn" onclick="triggerManualSubmit()">確認</button>
   </div>
 
   <div id="status-msg"></div>
+
+  <!-- 登出按鈕（步驟 2 顯示） -->
+  <button class="reset-btn" id="logout-btn" style="display:none;" onclick="resetToHome()">
+    完成儲值 / 換下一位同學 (<span id="countdown">20</span>s)
+  </button>
 </div>
 
 <script>
   // ⚠️ 請替換為你現有的 GAS 部署網址
-  const GAS_API_URL = 'https://script.google.com/macros/s/AKfycbz52F8ci4G9V_I_6IMRpAI7tC-LRSTywS1-llfQIcgyNRf3nLj7Rl218TegDz6Cdy8q/exec';
+  const GAS_API_URL = 'https://script.google.com/macros/s/你的GAS部署ID/exec';
 
   let currentMember = null;
   let isProcessing = false;
+  let scanCooldown = false;
   let idleTimer = null;
-  let countdownVal = 15;
+  let countdownVal = 20;
+  let html5QrCode = null;
   const inputEl = document.getElementById('scanner-input');
 
-  function focusScanner() { inputEl.focus(); }
-  setInterval(focusScanner, 500);
-  window.onload = focusScanner;
+  // 頁面載入後自動聚焦輸入框（方便外接掃碼槍直接刷），並嘗試啟動相機
+  window.onload = function() {
+    inputEl.focus();
+    startCamera();
+  };
 
+  // 監聽鍵盤 Enter 或掃碼槍自動送出
   inputEl.addEventListener('keypress', function(e) {
     if (e.key === 'Enter') {
-      const code = inputEl.value.trim();
-      inputEl.value = '';
-      if (code && !isProcessing) {
-        handleScan(code);
-      }
+      triggerManualSubmit();
     }
   });
 
+  function triggerManualSubmit() {
+    const code = inputEl.value.trim();
+    inputEl.value = '';
+    if (code && !isProcessing) {
+      handleScan(code);
+    }
+    inputEl.focus();
+  }
+
+  // 啟動電腦/平板相機鏡頭掃描
+  function startCamera() {
+    const btn = document.getElementById('start-cam-btn');
+    if (html5QrCode && html5QrCode.isScanning) return;
+
+    html5QrCode = new Html5Qrcode("reader");
+    const config = { fps: 10, qrbox: { width: 240, height: 240 } };
+
+    // 優先使用前鏡頭（方便學生自己對準），若無則自動切換後鏡頭
+    html5QrCode.start({ facingMode: "user" }, config, onCameraScanSuccess)
+      .then(() => {
+        btn.style.display = 'none'; // 成功開啟鏡頭後隱藏啟動按鈕
+      })
+      .catch(() => {
+        // 若前鏡頭失敗，嘗試後鏡頭或預設鏡頭
+        html5QrCode.start({ facingMode: "environment" }, config, onCameraScanSuccess)
+          .then(() => { btn.style.display = 'none'; })
+          .catch(err => {
+            btn.style.display = 'inline-block';
+            btn.innerText = '📷 點此允許相機權限以掃描';
+          });
+      });
+  }
+
+  // 相機掃描到條碼時的回呼（加入 2.5 秒防重複冷卻）
+  function onCameraScanSuccess(decodedText) {
+    if (isProcessing || scanCooldown) return;
+    scanCooldown = true;
+    setTimeout(() => { scanCooldown = false; }, 2500);
+    handleScan(decodedText.trim());
+  }
+
   async function handleScan(code) {
     if (!currentMember) {
-      // 步驟 1：呼叫原本 POS 的 getMember API（加上 force=1 確保抓到最新點數）
+      // 步驟 1：查詢會員
       setStatus('讀取會員資料中...', 'msg-loading');
       isProcessing = true;
       try {
@@ -142,20 +272,23 @@
           document.getElementById('st-points').innerText = res.points;
           document.getElementById('step1-view').style.display = 'none';
           document.getElementById('step2-view').style.display = 'block';
+          document.getElementById('logout-btn').style.display = 'inline-block';
+          inputEl.placeholder = '請掃描點數單 QR Code (PT-開頭)';
           clearStatus();
           resetIdleTimer();
         } else {
           playBeep(false);
-          setStatus(res.message || '查無此會員編號', 'msg-error');
+          setStatus(res.message || `查無會員編號：${code}`, 'msg-error');
         }
       } catch (err) {
         playBeep(false);
-        setStatus('網路連線異常，請重試', 'msg-error');
+        setStatus('網路連線異常，請確認 GAS 網址設定', 'msg-error');
       } finally {
         isProcessing = false;
+        inputEl.focus();
       }
     } else {
-      // 步驟 2：檢查是否為 PT- 開頭的點數單
+      // 步驟 2：兌換點數單
       if (!code.toUpperCase().startsWith('PT-')) {
         playBeep(false);
         setStatus('請掃描「點數單上的 QR Code」(PT-開頭)', 'msg-error');
@@ -192,6 +325,7 @@
         setStatus('儲值連線失敗，請重新掃描', 'msg-error');
       } finally {
         isProcessing = false;
+        inputEl.focus();
       }
     }
   }
@@ -201,13 +335,15 @@
     clearInterval(idleTimer);
     document.getElementById('step1-view').style.display = 'block';
     document.getElementById('step2-view').style.display = 'none';
+    document.getElementById('logout-btn').style.display = 'none';
+    inputEl.placeholder = '請掃碼或輸入編號 (如 M001)';
     clearStatus();
-    focusScanner();
+    inputEl.focus();
   }
 
   function resetIdleTimer() {
     clearInterval(idleTimer);
-    countdownVal = 15;
+    countdownVal = 20;
     document.getElementById('countdown').innerText = countdownVal;
     idleTimer = setInterval(() => {
       countdownVal--;
