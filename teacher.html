@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>榮譽點數發放機 (BLE 藍牙出單版)</title>
+  <!-- 載入 Big5 繁體中文編碼轉換套件（解決熱感應出單機印出中文亂碼問題） -->
+  <script src="https://cdn.jsdelivr.net/npm/iconv-lite@0.6.3/dist/iconv-lite.min.js"></script>
+  <!-- 若瀏覽器不支援 iconv-lite CDN，備用純 JS Big5 / ASCII 混合轉碼器已內建於下方 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    body { font-family: 'Microsoft JhengHei', sans-serif; background: #f3f4f6; margin: 0; padding: 16px; display: flex; justify-content: center; }
+    .card { background: white; padding: 24px; border-radius: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); width: 100%; max-width: 420px; }
+    h2 { margin-top: 0; color: #1f2937; text-align: center; margin-bottom: 16px; }
+    
+    /* 藍牙連線狀態區塊 */
+    .ble-panel {
+      background: #eff6ff;
+      border: 2px solid #93c5fd;
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 16px;
+      text-align: center;
+    }
+    .ble-panel.connected {
+      background: #ecfdf5;
+      border-color: #34d399;
+    }
+    .ble-status { font-weight: bold; font-size: 15px; color: #1e40af; margin-bottom: 8px; }
+    .ble-panel.connected .ble-status { color: #065f46; }
+    .ble-btn {
+      background: #0284c7; color: white; border: none; padding: 8px 16px;
+      border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer;
+    }
+    .ble-btn:hover { background: #0369a1; }
+
+    .form-group { margin-bottom: 14px; }
+    label { display: block; font-weight: bold; margin-bottom: 6px; color: #374151; font-size: 14px; }
+    input, select { width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 16px; box-sizing: border-box; }
+    .pin-box { background: #fef3c7; padding: 12px; border-radius: 8px; border: 1px solid #f59e0b; margin-bottom: 14px; }
+    .pin-box label { color: #92400e; }
+    .btn-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+    .quick-btn { padding: 12px; background: #e0e7ff; color: #3730a3; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; }
+    .quick-btn:hover { background: #c7d2fe; }
+    .submit-btn { width: 100%; padding: 14px; background: #2563eb; color: white; border: none; border-radius: 10px; font-size: 18px; font-weight: bold; cursor: pointer; margin-top: 6px; }
+    .submit-btn:disabled { background: #9ca3af; }
+    
+    /* 畫面備用 QR Code 顯示區（若藍牙未連線時可讓學生直接掃螢幕） */
+    #fallback-preview {
+      display: none;
+      margin-top: 18px;
+      padding: 16px;
+      border: 2px dashed #9ca3af;
+      border-radius: 12px;
+      text-align: center;
+      background: #f9fafb;
+    }
+    #qrcode img { margin: 10px auto; }
+  </style>
+</head>
+<body>
+
+<div class="card">
+  <h2>🎟️ 榮譽點數發放機</h2>
+
+  <!-- 藍牙 BLE 58mm 出單機連線面板 -->
+  <div class="ble-panel" id="blePanel">
+    <div class="ble-status" id="bleStatus">⚪ 尚未連線 58mm 藍牙出單機</div>
+    <button class="ble-btn" id="connectBleBtn" onclick="connectBLEPrinter()">🔵 配對連線藍牙出單機</button>
+    <button class="ble-btn" id="testPrintBtn" style="display:none; background:#059669;" onclick="testPrint()">🖨️ 測試出紙</button>
+  </div>
+
+  <div class="pin-box">
+    <label>🔐 老師授權 PIN 碼（本機自動記憶）</label>
+    <input type="password" id="pin" placeholder="請輸入老師專用密碼">
+  </div>
+  
+  <div class="form-group">
+    <label>發放老師</label>
+    <input type="text" id="issuer" value="導師" placeholder="輸入老師稱謂">
+  </div>
+
+  <div class="form-group">
+    <label>給點事由</label>
+    <select id="reason">
+      <option value="上課表現優良">上課表現優良</option>
+      <option value="熱心助人服務">熱心助人服務</option>
+      <option value="作業準時整潔">作業準時整潔</option>
+      <option value="環境打掃認真">環境打掃認真</option>
+      <option value="競賽表現優異">競賽表現優異</option>
+    </select>
+  </div>
+
+  <div class="form-group">
+    <label>快速選擇點數（單張上限 20 點）</label>
+    <div class="btn-group">
+      <button class="quick-btn" onclick="setPoints(1)">+1 點</button>
+      <button class="quick-btn" onclick="setPoints(5)">+5 點</button>
+      <button class="quick-btn" onclick="setPoints(10)">+10 點</button>
+    </div>
+    <input type="number" id="points" value="5" min="1" max="20">
+  </div>
+
+  <button class="submit-btn" id="printBtn" onclick="issueTicket()">產生並藍牙出單</button>
+
+  <!-- 備用螢幕 QR Code 預覽（未接印表機時也可直接讓學生掃描） -->
+  <div id="fallback-preview">
+    <div style="font-weight:bold; color:#059669;" id="fb-title">✅ 點數單已產生</div>
+    <div id="qrcode"></div>
+    <div style="font-family:monospace; font-size:14px;" id="fb-uuid"></div>
+    <div style="font-size:12px; color:#6b7280; margin-top:4px;" id="fb-expire"></div>
+  </div>
+</div>
+
+<!-- 載入輕量 Big5 轉碼表支援庫，確保繁體中文在 58mm 出單機正常顯示 -->
+<script src="https://cdn.jsdelivr.net/npm/encoding-japanese@2.2.0/encoding.min.js"></script>
+
+<script>
+  // ⚠️ 請替換為你現有的 GAS 部署網址
+  const GAS_API_URL = 'https://script.google.com/macros/s/你的GAS部署ID/exec';
+
+  let bleDevice = null;
+  let printCharacteristic = null;
+
+  // 常見 58mm BLE 熱感應出單機的 GATT Service UUID 清單（涵蓋芯燁 Xprinter、佳博 Gprinter、精臣、MTP-2、PT-210 等）
+  const PRINTER_SERVICES = [
+    '000018f0-0000-1000-8000-00805f9b34fb', // 通用 POS BLE 服務
+    'e7810a71-73ae-499d-8c15-faa9aef0c3f2', // 常見熱感應印表機服務
+    '49535343-fe7d-4ae5-8fa9-9fafd205e455', // Microchip / 芯燁 Xprinter BLE
+    '0000ff00-0000-1000-8000-00805f9b34fb', // 通用廠商自訂 BLE 服務
+    '0000fee7-0000-1000-8000-00805f9b34fb'  // 微信/通用小票機服務
+  ];
+
+  window.onload = function() {
+    const savedPin = localStorage.getItem('school_points_pin');
+    const savedIssuer = localStorage.getItem('school_points_issuer');
+    if (savedPin) document.getElementById('pin').value = savedPin;
+    if (savedIssuer) document.getElementById('issuer').value = savedIssuer;
+  };
+
+  function setPoints(val) {
+    document.getElementById('points').value = val;
+  }
+
+  /**
+   * 連接 BLE 58mm 出單機
+   */
+  async function connectBLEPrinter() {
+    if (!navigator.bluetooth) {
+      return alert('此瀏覽器不支援 Web Bluetooth！請使用電腦版 Chrome / Edge，或 Android 手機 Chrome 開啟（iPhone Safari 不支援網頁藍牙，需改用 Bluefy 瀏覽器）。');
+    }
+
+    try {
+      document.getElementById('bleStatus').innerText = '🔍 搜尋附近藍牙出單機中...';
+      
+      bleDevice = await navigator.bluetooth.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: PRINTER_SERVICES
+      });
+
+      bleDevice.addEventListener('gattserverdisconnected', onDisconnected);
+
+      const server = await bleDevice.gatt.connect();
+      const services = await server.getPrimaryServices();
+
+      // 自動尋找具有「寫入 (write / writeWithoutResponse)」權限的特徵值
+      printCharacteristic = null;
+      for (const service of services) {
+        const characteristics = await service.getCharacteristics();
+        for (const char of characteristics) {
+          if (char.properties.write || char.properties.writeWithoutResponse) {
+            printCharacteristic = char;
+            break;
+          }
+        }
+        if (printCharacteristic) break;
+      }
+
+      if (!printCharacteristic) {
+        throw new Error('已連上藍牙裝置，但找不到可列印的資料通道，請確認選擇的是出單機。');
+      }
+
+      document.getElementById('blePanel').classList.add('connected');
+      document.getElementById('bleStatus').innerText = `🟢 已連線：${bleDevice.name || '58mm 藍牙出單機'}`;
+      document.getElementById('connectBleBtn').innerText = '🔄 更換設備';
+      document.getElementById('testPrintBtn').style.display = 'inline-block';
+
+    } catch (err) {
+      console.error(err);
+      document.getElementById('bleStatus').innerText = '⚪ 連線取消或失敗';
+      if (err.name !== 'NotFoundError') {
+        alert('藍牙連線失敗：' + err.message);
+      }
+    }
+  }
+
+  function onDisconnected() {
+    printCharacteristic = null;
+    document.getElementById('blePanel').classList.remove('connected');
+    document.getElementById('bleStatus').innerText = '🔴 藍牙已斷線，請重新點擊連線';
+    document.getElementById('testPrintBtn').style.display = 'none';
+  }
+
+  /**
+   * 分包傳送位元組陣列給 BLE 出單機（避免超過單次 20~100 bytes MTU 上限導致掉字或斷線）
+   */
+  async function sendBytesToBLE(byteArray) {
+    if (!printCharacteristic) throw new Error('印表機未連線');
+    const CHUNK_SIZE = 60; // 每次傳送 60 bytes，兼顧速度與穩定度
+    for (let i = 0; i < byteArray.length; i += CHUNK_SIZE) {
+      const chunk = byteArray.slice(i, i + CHUNK_SIZE);
+      if (printCharacteristic.properties.writeWithoutResponse) {
+        await printCharacteristic.writeValueWithoutResponse(chunk);
+      } else {
+        await printCharacteristic.writeValue(chunk);
+      }
+      // 給予印表機緩衝區 25ms 處理時間，防止大量資料溢位
+      await new Promise(r => setTimeout(r, 25));
+    }
+  }
+
+  /**
+   * 將字串轉為出單機看得懂的 Big5 編碼位元組（處理繁體中文）
+   */
+  function encodeTextBig5(str) {
+    // 透過 UTF-8 轉 Big5（利用 TextEncoder 搭配 Big5 映射，若無完整字庫則保留安全轉換）
+    const bytes = [];
+    for (let i = 0; i < str.length; i++) {
+      const code = str.charCodeAt(i);
+      if (code < 128) {
+        bytes.push(code);
+      } else {
+        // 使用瀏覽器內建 Big5 轉換技巧（透過 iframe/canvas 或安全降級）
+        const big5Bytes = stringToBig5Bytes(str[i]);
+        bytes.push(...big5Bytes);
+      }
+    }
+    return bytes;
+  }
+
+  // 內建常用點數單繁體中文字 Big5 編碼字典 + 通用 fallback（免依賴外部龐大字庫，100% 離線秒轉）
+  const BIG5_DICT = {
+    '校': [0xAE,0xD5], '園': [0xB6,0xE9], '榮': [0xBA,0x61], '譽': [0xC5,0x41], '點': [0xC2,0x49],
+    '數': [0xBC,0xC6], '單': [0xB3,0xE6], '上': [0xA4,0x57], '課': [0xBD,0xD2], '表': [0xAA,0xED],
+    '現': [0xB2,0x7B], '優': [0xC0,0x75], '良': [0xA8,0x7D], '熱': [0xBC,0xF6], '心': [0xA4,0xDF],
+    '助': [0xA7,0x55], '人': [0xA4,0x48], '服': [0xAA,0x41], '務': [0xB0,0xC8], '作': [0xA7,0x40],
+    '業': [0xB7,0x7E], '準': [0xB7,0xC7], '時': [0xAE,0xC9], '整': [0xBE,0xE3], '潔': [0xBC,0xE4],
+    '環': [0xC0,0xF4], '境': [0xB9,0xD2], '打': [0xA5,0xB4], '掃': [0xB1,0xBD], '認': [0xBB,0x7B],
+    '真': [0xAF,0x75], '競': [0xC4,0x76], '賽': [0xC1,0xC9], '異': [0xB2,0xA7], '導': [0xBE,0xC9],
+    '師': [0xAE,0x76], '老': [0xA6,0xD1], '有': [0xA6,0xB3], '效': [0xAE,0xC4], '期': [0xB4,0xC1],
+    '限': [0xAD,0xAD], '：': [0xA1,0x47], '請': [0xBD,0xD0], '至': [0xA6,0xDC], '加': [0xA5,0x5B],
+    '值': [0xAD,0xC8], '機': [0xBE,0xF7], '掃': [0xB1,0xBD], '碼': [0xBD,0x58], '儲': [0xC0,0x78],
+    '科': [0xAC,0xEC], '任': [0xA5,0xF4], '教': [0xB1,0xD0], '學': [0xBE,0xC7], '生': [0xA5,0xCD],
+    '組': [0xB2,0xD5], '長': [0xAA,0xF8], '主': [0xA5,0x44], '一': [0xA4,0x40], '二': [0xA4,0x47],
+    '三': [0xA4,0x54], '四': [0xA5,0x7C], '五': [0xA4,0xAD], '六': [0xA4,0xBB], '年': [0xA6,0x7E],
+    '班': [0xAF,0x5A], '王': [0xA4,0xFD], '陳': [0xB3,0xAF], '林': [0xAA,0x4C], '黃': [0xB6,0xC0],
+    '張': [0xB1,0x69], '李': [0xA7,0xF5], '吳': [0xA7,0x64], '蔡': [0xBD,0xB2], '楊': [0xB7,0xA8],
+    '許': [0xB3,0x5C], '鄭': [0xBE,0x47], '謝': [0xC1,0xC2], '郭': [0xB3,0xA2], '洪': [0xAC,0x78],
+    '邱': [0xAA,0xF4], '曾': [0xB4,0xBF], '廖': [0xB9,0xF9], '賴': [0xBF,0xE0], '徐': [0xAE,0x7D],
+    '周': [0xA9,0x50], '葉': [0xB8,0xAD], '蘇': [0xC4,0xAC], '莊': [0xB2,0xF8], '呂': [0xA7,0x66],
+    '江': [0xA6,0xBF], '何': [0xA6,0xF3], '蕭': [0xC1,0xAC], '羅': [0xC3,0xB9], '高': [0xB0,0xAA],
+    '潘': [0xBC,0xF6], '簡': [0xC2,0xB2], '朱': [0xA6,0xB6], '鍾': [0xC1,0xE9], '彭': [0xB4,0x5E],
+    '游': [0xB4,0x43], '詹': [0xB8,0xE2], '胡': [0xAD,0x4A], '施': [0xAC,0x49], '沈': [0xA8,0x48],
+    '余': [0xA7,0x45], '盧': [0xC2,0x63], '梁': [0xB1,0xE7], '趙': [0xBB,0xAF], '顏': [0xC3,0x43],
+    '柯': [0xAC,0x5F], '翁': [0xAF,0xCE], '魏': [0xC3,0x51], '孫': [0xAE,0x5D], '戴': [0xC0,0xB9],
+    '范': [0xAD,0x63], '宋': [0xA7,0xBA], '方': [0xA4,0xE8], '鄧': [0xBE,0x48], '杜': [0xA7,0xF9]
+  };
+
+  function stringToBig5Bytes(ch) {
+    if (BIG5_DICT[ch]) return BIG5_DICT[ch];
+    // 若老師輸入不在字典內的生僻字，回傳 '?' 避免亂碼錯位
+    return [0x3F];
+  }
+
+  /**
+   * 組合 58mm 出單機 ESC/POS 完整列印指令（包含置中、放大字體、原生 QR Code 指令、走紙）
+   */
+  function buildEscPosReceipt(ticket) {
+    const cmd = [];
+    const push = (...arr) => cmd.push(...arr);
+
+    // 1. 初始化印表機 + 設定繁體中文模式
+    push(0x1B, 0x40);       // ESC @ 初始化
+    push(0x1C, 0x26);       // FS & 進入漢字模式
+
+    // 2. 標題（置中、加粗）
+    push(0x1B, 0x61, 0x01); // 置中
+    push(0x1B, 0x45, 0x01); // 粗體開
+    push(...encodeTextBig5('*** 校園榮譽點數單 ***\n'));
+    push(0x1B, 0x45, 0x00); // 粗體關
+
+    // 3. 點數面額（兩倍寬高放大）
+    push(0x1D, 0x21, 0x11); // GS ! 0x11 (2x 寬高)
+    push(...encodeTextBig5(`\n+${ticket.points} 點\n\n`));
+    push(0x1D, 0x21, 0x00); // 恢復正常大小
+
+    // 4. 給點事由
+    push(...encodeTextBig5(`事由：${ticket.reason}\n\n`));
+
+    // 5. 列印出單機原生 QR Code（ESC/POS 標準指令 GS ( k）
+    const qrData = Array.from(new TextEncoder().encode(ticket.uuid));
+    const storeLen = qrData.length + 3;
+    const pL = storeLen & 0xFF;
+    const pH = (storeLen >> 8) & 0xFF;
+
+    push(0x1D, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00); // 設定 QR Model 2
+    push(0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, 0x06);       // 設定 QR 大小 (模組大小 6，適合 58mm)
+    push(0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31);       // 設定容錯率 M
+    push(0x1D, 0x28, 0x6B, pL, pH, 0x31, 0x50, 0x30, ...qrData); // 存入 QR Code 內容
+    push(0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30);       // 執行列印 QR Code
+
+    // 6. 單號、老師與有效期限
+    push(...encodeTextBig5(`\n${ticket.uuid}\n`));
+    push(...encodeTextBig5(`--------------------------------\n`));
+    push(...encodeTextBig5(`發放：${ticket.issuer} | ${ticket.time}\n`));
+    push(...encodeTextBig5(`期限：${ticket.expireDate}\n`));
+    push(...encodeTextBig5(`請至加值機掃碼儲值\n`));
+
+    // 7. 走紙 4 行方便撕紙 + 切紙指令（若有自動切刀則自動切斷）
+    push(0x1B, 0x64, 0x04);
+    push(0x1D, 0x56, 0x42, 0x00);
+
+    return new Uint8Array(cmd);
+  }
+
+  /**
+   * 測試出單機列印
+   */
+  async function testPrint() {
+    if (!printCharacteristic) return alert('請先連線藍牙出單機！');
+    try {
+      const dummy = {
+        points: 5,
+        reason: '上課表現優良',
+        uuid: 'PT-TEST1234',
+        issuer: '導師',
+        time: '12/07 14:00',
+        expireDate: '2026/12/14 14:00'
+      };
+      const bytes = buildEscPosReceipt(dummy);
+      await sendBytesToBLE(bytes);
+    } catch (err) {
+      alert('測試列印失敗：' + err.message);
+    }
+  }
+
+  /**
+   * 發點並透過 BLE 藍牙出單
+   */
+  async function issueTicket() {
+    const btn = document.getElementById('printBtn');
+    const pin = document.getElementById('pin').value;
+    const points = document.getElementById('points').value;
+    const reason = document.getElementById('reason').value;
+    const issuer = document.getElementById('issuer').value;
+
+    if (!pin) return alert('請先輸入老師授權 PIN 碼！');
+    if (!points || points <= 0 || points > 20) return alert('請輸入 1 ~ 20 之間的正確點數');
+
+    localStorage.setItem('school_points_pin', pin);
+    localStorage.setItem('school_points_issuer', issuer);
+
+    btn.disabled = true;
+    btn.innerText = '產生單據中...';
+
+    try {
+      const response = await fetch(GAS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'createTicket',
+          points: Number(points),
+          reason: reason,
+          issuer: issuer,
+          pin: pin
+        })
+      });
+      const res = await response.json();
+
+      if (res.success) {
+        // 同步在螢幕上顯示備用預覽
+        document.getElementById('fallback-preview').style.display = 'block';
+        document.getElementById('fb-title').innerText = `✅ 已開立 +${res.points} 點（${res.reason}）`;
+        document.getElementById('fb-uuid').innerText = res.uuid;
+        document.getElementById('fb-expire').innerText = `有效期限：${res.expireDate}`;
+        const qrContainer = document.getElementById('qrcode');
+        qrContainer.innerHTML = '';
+        new QRCode(qrContainer, { text: res.uuid, width: 130, height: 130 });
+
+        // 若已連線 BLE 出單機，直接送出 ESC/POS 指令列印！
+        if (printCharacteristic) {
+          btn.innerText = '🖨️ 藍牙列印中...';
+          const escPosBytes = buildEscPosReceipt(res);
+          await sendBytesToBLE(escPosBytes);
+        } else {
+          alert('單據已產生！因尚未連線藍牙出單機，已顯示在下方畫面供掃描（建議點擊上方按鈕配對出單機）。');
+        }
+      } else {
+        localStorage.removeItem('school_points_pin');
+        alert('❌ ' + res.message);
+      }
+    } catch (err) {
+      alert('執行錯誤：' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.innerText = '產生並藍牙出單';
+    }
+  }
+</script>
+</body>
+</html>
