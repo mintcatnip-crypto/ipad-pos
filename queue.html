@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>取餐叫號看板與出餐管理系統</title>
+  <title>取餐叫號看板與出餐管理系統 (極速版)</title>
   <style>
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif; }
     body { margin: 0; background: #141416; color: #ffffff; height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
@@ -13,7 +13,8 @@
     .topbar-left { display: flex; align-items: center; gap: 14px; }
     .topbar h1 { margin: 0; font-size: 26px; font-weight: 900; letter-spacing: 1px; color: #ffd60a; }
     .live-badge { background: #34c759; color: #000; font-size: 13px; font-weight: 800; padding: 4px 10px; border-radius: 20px; display: flex; align-items: center; gap: 6px; }
-    .live-dot { width: 8px; height: 8px; background: #000; border-radius: 50%; animation: blink 1.2s infinite; }
+    .live-badge.error { background: #ff3b30; color: #fff; }
+    .live-dot { width: 8px; height: 8px; background: currentColor; border-radius: 50%; animation: blink 1.2s infinite; }
 
     .topbar-right { display: flex; align-items: center; gap: 10px; }
     .clock-display { font-size: 20px; font-weight: 700; color: #a1a1aa; margin-right: 8px; font-variant-numeric: tabular-nums; }
@@ -35,7 +36,7 @@
     .cards-area::-webkit-scrollbar-thumb { background: #3a3a42; border-radius: 4px; }
 
     /* 訂單卡片樣式 */
-    .order-card { background: #26262b; border-radius: 16px; padding: 18px; display: flex; flex-direction: column; align-items: center; text-align: center; border: 1.5px solid #36363e; box-shadow: 0 6px 16px rgba(0,0,0,0.3); }
+    .order-card { background: #26262b; border-radius: 16px; padding: 18px; display: flex; flex-direction: column; align-items: center; text-align: center; border: 1.5px solid #36363e; box-shadow: 0 6px 16px rgba(0,0,0,0.3); transition: transform 0.15s ease; }
     .order-card.ready-card { background: #1a2e22; border-color: #34c759; }
     .order-card.highlight-flash { animation: pulseHighlight 1.2s ease-in-out 3; }
 
@@ -47,17 +48,17 @@
     .order-meta { width: 100%; display: flex; justify-content: space-between; font-size: 13px; color: #8e8e93; margin-bottom: 14px; }
 
     /* 操作按鈕 */
-    .btn-call { width: 100%; background: #34c759; color: #000; border: none; padding: 14px; border-radius: 12px; font-size: 20px; font-weight: 900; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 12px rgba(52, 199, 89, 0.35); }
-    .btn-call:active { transform: scale(0.96); }
+    .btn-call { width: 100%; background: #34c759; color: #000; border: none; padding: 14px; border-radius: 12px; font-size: 20px; font-weight: 900; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 4px 12px rgba(52, 199, 89, 0.35); touch-action: manipulation; }
+    .btn-call:active { transform: scale(0.95); }
 
     .ready-actions { width: 100%; display: flex; gap: 10px; }
-    .btn-recall { flex: 0.45; background: #007aff; color: #fff; border: none; padding: 13px 8px; border-radius: 12px; font-size: 16px; font-weight: 800; cursor: pointer; }
-    .btn-done { flex: 1; background: #e5e5ea; color: #111; border: none; padding: 13px; border-radius: 12px; font-size: 18px; font-weight: 900; cursor: pointer; }
-    .btn-recall:active, .btn-done:active { transform: scale(0.96); }
+    .btn-recall { flex: 0.45; background: #007aff; color: #fff; border: none; padding: 13px 8px; border-radius: 12px; font-size: 16px; font-weight: 800; cursor: pointer; touch-action: manipulation; }
+    .btn-done { flex: 1; background: #e5e5ea; color: #111; border: none; padding: 13px; border-radius: 12px; font-size: 18px; font-weight: 900; cursor: pointer; touch-action: manipulation; }
+    .btn-recall:active, .btn-done:active { transform: scale(0.95); }
 
     .empty-state { grid-column: 1 / -1; text-align: center; padding: 60px 20px; color: #71717a; font-size: 20px; font-weight: 600; }
 
-    /* 載入遮罩（僅初次載入顯示，背景輪詢不干擾畫面） */
+    /* 初次載入遮罩 */
     #initLoader { position: fixed; inset: 0; background: rgba(20, 20, 22, 0.9); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 16px; z-index: 999; font-size: 22px; font-weight: bold; color: #ffd60a; }
     .spinner { width: 44px; height: 44px; border: 5px solid #333; border-top-color: #ffd60a; border-radius: 50%; animation: spin 0.9s linear infinite; }
 
@@ -84,7 +85,7 @@
 <div class="topbar">
   <div class="topbar-left">
     <h1>🍽️ 取餐叫號看板</h1>
-    <div class="live-badge"><span class="live-dot"></span><span id="syncStatusText">即時同步中</span></div>
+    <div id="liveBadge" class="live-badge"><span class="live-dot"></span><span id="syncStatusText">即時同步中</span></div>
   </div>
   <div class="topbar-right">
     <span class="clock-display" id="clockDisplay">--:--:--</span>
@@ -115,11 +116,13 @@
 
 <script>
   const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz52F8ci4G9V_I_6IMRpAI7tC-LRSTywS1-llfQIcgyNRf3nLj7Rl218TegDz6Cdy8q/exec";
-  const POLL_INTERVAL_MS = 5000; // 每 5 秒自動背景同步一次
+  const POLL_INTERVAL_MS = 5000; // 每 5 秒背景同步新訂單
 
   let voiceEnabled = true;
-  let isUpdating = false;
+  let pendingWriteCount = 0;       // 正在進行中的背景寫入次數
+  let lastActionTimestamp = 0;     // 最後一次手動點擊按鈕時間（防止輪詢覆蓋剛操作完的狀態）
   let lastFlashedOrderId = null;
+  let currentOrders = [];          // 本機即時訂單狀態快取
 
   document.addEventListener('DOMContentLoaded', () => {
     updateClock();
@@ -127,7 +130,9 @@
 
     fetchOrders(true);
     setInterval(() => {
-      if (!isUpdating) fetchOrders(false);
+      // 有背景寫入進行中，或距離剛才手動點擊未滿 3.5 秒時，略過本次輪詢
+      if (pendingWriteCount > 0 || (Date.now() - lastActionTimestamp < 3500)) return;
+      fetchOrders(false);
     }, POLL_INTERVAL_MS);
   });
 
@@ -199,23 +204,44 @@
     }
   }
 
+  function setStatusIndicator(text, isError) {
+    const badge = document.getElementById('liveBadge');
+    const statusEl = document.getElementById('syncStatusText');
+    statusEl.innerText = text;
+    if (isError) badge.classList.add('error');
+    else badge.classList.remove('error');
+  }
+
   // 從 Google Apps Script 讀取今日訂單
   async function fetchOrders(showIndicator) {
-    const statusEl = document.getElementById('syncStatusText');
-    if (showIndicator) statusEl.innerText = '同步中...';
+    if (showIndicator) setStatusIndicator('同步中...', false);
 
     try {
-      const response = await fetch(`${GAS_API_URL}?action=getOrders&t=${Date.now()}`);
-      const data = await response.json();
+      const response = await fetch(`${GAS_API_URL}?action=getOrders`, {
+        method: 'GET',
+        redirect: 'follow'
+      });
+
+      const rawText = await response.text();
+      let data;
+      try {
+        data = JSON.parse(rawText);
+      } catch (parseErr) {
+        throw new Error('回傳非 JSON（請確認 GAS 部署權限為「所有人」）');
+      }
 
       if (data && data.success && Array.isArray(data.orders)) {
-        renderBoard(data.orders);
-        statusEl.innerText = '即時連線中';
+        // 若剛在過去 2 秒內有手動操作，避免舊回應蓋過本地最新狀態
+        if (pendingWriteCount === 0 && (Date.now() - lastActionTimestamp >= 2000 || showIndicator)) {
+          currentOrders = data.orders;
+          renderBoard(currentOrders);
+        }
+        setStatusIndicator('即時連線中', false);
       } else {
-        statusEl.innerText = '資料格式異常';
+        setStatusIndicator(data.message || '資料格式異常', true);
       }
     } catch (err) {
-      statusEl.innerText = '網路重連中...';
+      setStatusIndicator(err.message || '網路重連中...', true);
     } finally {
       document.getElementById('initLoader').style.display = 'none';
     }
@@ -238,7 +264,6 @@
     } else {
       prepList.innerHTML = prepOrders.map(order => {
         const callNo = String(order.callNumber || order.shortNo || '001').padStart(3, '0');
-        // ✅ 僅在有會員編號時才顯示括號，否則乾淨顯示「現場顧客」
         const customerText = order.memberId
           ? `${order.memberName || '會員'} (${order.memberId})`
           : (order.memberName && order.memberName !== 'undefined' ? order.memberName : '現場顧客');
@@ -290,12 +315,20 @@
     }
   }
 
-  // 點擊「🔔 完成並叫號」-> 更新狀態為「待取餐」並語音播報
+  // 點擊「🔔 完成並叫號」-> 0 延遲秒移至右欄並語音播報，背景非同步寫入試算表
   async function markReadyAndCall(orderId, callNo, customerText) {
-    if (isUpdating) return;
-    isUpdating = true;
+    pendingWriteCount++;
+    lastActionTimestamp = Date.now();
     lastFlashedOrderId = orderId;
     announceOrder(callNo, customerText);
+
+    // 樂觀更新：立刻在畫面將卡片移到「待取餐」
+    const target = currentOrders.find(o => o.orderId === orderId);
+    const prevStatus = target ? target.status : '製作中';
+    if (target) {
+      target.status = '待取餐';
+      renderBoard(currentOrders);
+    }
 
     try {
       const response = await fetch(GAS_API_URL, {
@@ -308,19 +341,33 @@
         })
       });
       const res = await response.json();
-      if (!res.success) alert('狀態更新失敗：' + res.message);
-      await fetchOrders(false);
+      if (!res.success) {
+        if (target) target.status = prevStatus;
+        renderBoard(currentOrders);
+        alert('狀態更新失敗：' + res.message);
+      }
     } catch (err) {
-      alert('網路錯誤，請稍後再試：' + err.message);
+      if (target) target.status = prevStatus;
+      renderBoard(currentOrders);
+      alert('網路錯誤，狀態已還原：' + err.message);
     } finally {
-      isUpdating = false;
+      pendingWriteCount--;
+      lastActionTimestamp = Date.now();
     }
   }
 
-  // 點擊「✅ 已取餐」-> 更新狀態為「已完成」（卡片自動從看板移除）
+  // 點擊「✅ 已取餐」-> 0 延遲秒從看板移除，背景非同步結案
   async function markCompleted(orderId) {
-    if (isUpdating) return;
-    isUpdating = true;
+    pendingWriteCount++;
+    lastActionTimestamp = Date.now();
+
+    // 樂觀更新：立刻在畫面隱藏該卡片
+    const target = currentOrders.find(o => o.orderId === orderId);
+    const prevStatus = target ? target.status : '待取餐';
+    if (target) {
+      target.status = '已完成';
+      renderBoard(currentOrders);
+    }
 
     try {
       const response = await fetch(GAS_API_URL, {
@@ -333,12 +380,18 @@
         })
       });
       const res = await response.json();
-      if (!res.success) alert('結案失敗：' + res.message);
-      await fetchOrders(false);
+      if (!res.success) {
+        if (target) target.status = prevStatus;
+        renderBoard(currentOrders);
+        alert('結案失敗：' + res.message);
+      }
     } catch (err) {
-      alert('網路錯誤，請稍後再試：' + err.message);
+      if (target) target.status = prevStatus;
+      renderBoard(currentOrders);
+      alert('網路錯誤，狀態已還原：' + err.message);
     } finally {
-      isUpdating = false;
+      pendingWriteCount--;
+      lastActionTimestamp = Date.now();
     }
   }
 
