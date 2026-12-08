@@ -17,7 +17,7 @@
     .btn-bt.connected { background: #16a34a; }
     .btn-bt:active { transform: scale(0.96); }
 
-    /* 主內容雙欄/響應式版面 */
+    /* 主容器 */
     .container { flex: 1; max-width: 1040px; width: 100%; margin: 0 auto; padding: 20px; display: flex; gap: 20px; align-items: flex-start; }
     .panel-left { flex: 1.35; background: #fff; border-radius: 20px; padding: 22px; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
     .panel-right { flex: 1; background: #fff; border-radius: 20px; padding: 22px; box-shadow: 0 4px 16px rgba(0,0,0,0.06); position: sticky; top: 20px; }
@@ -57,10 +57,16 @@
     .auth-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
     .remember-row { display: flex; align-items: center; gap: 6px; font-size: 14px; color: #475569; margin-bottom: 20px; cursor: pointer; }
 
-    .btn-issue { width: 100%; background: linear-gradient(135deg, #f59e0b, #ea580c); color: #fff; border: none; padding: 16px; border-radius: 14px; font-size: 20px; font-weight: 900; cursor: pointer; box-shadow: 0 6px 18px rgba(234, 88, 12, 0.35); }
-    .btn-issue:active { transform: scale(0.98); }
+    /* 雙按鈕操作列（開立 與 列印 分離） */
+    .action-btn-group { display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px; }
+    .btn-issue { background: linear-gradient(135deg, #f59e0b, #ea580c); color: #fff; border: none; padding: 16px 12px; border-radius: 14px; font-size: 19px; font-weight: 900; cursor: pointer; box-shadow: 0 6px 18px rgba(234, 88, 12, 0.35); }
+    .btn-issue:active { transform: scale(0.97); }
 
-    /* 右側：點數券即時預覽與 QR Code 顯示區 */
+    .btn-print { background: #0284c7; color: #fff; border: none; padding: 16px 12px; border-radius: 14px; font-size: 19px; font-weight: 900; cursor: pointer; box-shadow: 0 6px 18px rgba(2, 132, 199, 0.3); }
+    .btn-print:active { transform: scale(0.97); }
+    .btn-print:disabled { background: #cbd5e1; color: #64748b; box-shadow: none; cursor: not-allowed; transform: none; }
+
+    /* 右側：即時預覽與 QR Code 顯示區 */
     .ticket-preview { border: 2px dashed #94a3b8; border-radius: 16px; padding: 20px; text-align: center; background: #fafafa; }
     .ticket-school { font-size: 14px; font-weight: 800; color: #64748b; letter-spacing: 1px; }
     .ticket-act-badge { display: inline-block; background: #1e293b; color: #fbbf24; font-size: 20px; font-weight: 900; padding: 6px 18px; border-radius: 30px; margin: 10px 0; }
@@ -73,8 +79,6 @@
     .ticket-uuid { font-family: monospace; font-size: 15px; font-weight: 800; color: #334155; margin-top: 6px; }
     .ticket-meta { font-size: 13px; color: #64748b; margin-top: 8px; line-height: 1.5; }
 
-    .btn-reprint { width: 100%; background: #0284c7; color: #fff; border: none; padding: 12px; border-radius: 12px; font-size: 16px; font-weight: 800; cursor: pointer; margin-top: 14px; display: none; }
-
     /* 載入遮罩 */
     #loadingOverlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.72); color: #fff; display: none; flex-direction: column; justify-content: center; align-items: center; gap: 12px; font-size: 20px; font-weight: 800; z-index: 999; }
 
@@ -83,6 +87,7 @@
       .panel-left, .panel-right { width: 100%; position: static; }
       .activity-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
       .act-name { font-size: 15px; }
+      .action-btn-group { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -148,7 +153,11 @@
       <span>記住本次老師姓名與 PIN 碼（連續發點免重輸）</span>
     </label>
 
-    <button type="button" class="btn-issue" onclick="issueAndPrintTicket()">✨ 開立點數券並列印</button>
+    <!-- 獨立分離的兩個操作按鈕 -->
+    <div class="action-btn-group">
+      <button type="button" class="btn-issue" onclick="issueTicketOnly()">✨ 開立點數券</button>
+      <button type="button" id="printTicketBtn" class="btn-print" onclick="printCurrentTicket()" disabled>🖨️ 列印點數券</button>
+    </div>
   </div>
 
   <!-- 右側：即時預覽與 QR Code 顯示 -->
@@ -161,14 +170,12 @@
       <div class="ticket-note" id="previewNote">請至點數加值機掃描 QR Code 儲值</div>
 
       <div id="qrcodeBox">
-        <div class="qr-placeholder">按下左側「開立點數券」<br>將在此產生專屬 QR Code<br>並自動傳送藍牙列印</div>
+        <div class="qr-placeholder">按下左側「開立點數券」<br>將在此產生專屬 QR Code<br>並可點選「列印點數券」出單</div>
       </div>
 
       <div class="ticket-uuid" id="previewUuid">尚未開立單據</div>
       <div class="ticket-meta" id="previewMeta">單據有效期限：開立後 7 天內</div>
     </div>
-
-    <button type="button" id="reprintBtn" class="btn-reprint" onclick="reprintLastTicket()">🖨️ 重新列印此張點數券</button>
   </div>
 </div>
 
@@ -292,8 +299,8 @@
     }
   }
 
-  // --- 4. 呼叫 GAS 開立點數單並產出 QR Code ---
-  async function issueAndPrintTicket() {
+  // --- 4A. 按鈕一：僅開立點數券並顯示 QR Code ---
+  async function issueTicketOnly() {
     const issuer = document.getElementById('issuerInput').value.trim() || '老師';
     const pin = document.getElementById('pinInput').value.trim();
 
@@ -336,19 +343,9 @@
         noteText: document.getElementById('noteInput').value.trim()
       };
 
-      // 在右側預覽區繪製清晰 QR Code
+      // 在右側預覽區繪製清晰 QR Code 並啟用「列印點數券」按鈕
       renderPreviewQrCode(lastIssuedTicket);
-      document.getElementById('reprintBtn').style.display = 'block';
-
-      // 若已連接 58mm 出單機，立即列印實體點數券
-      if (printCharacteristic) {
-        showLoading('單據已建立，正在列印 58mm 點數券...');
-        try {
-          await printTicket58mm(lastIssuedTicket);
-        } catch (printErr) {
-          alert('雲端單據已開立，但出單機列印失敗：' + printErr.message);
-        }
-      }
+      document.getElementById('printTicketBtn').disabled = false;
     } catch (err) {
       alert('連線伺服器錯誤：' + err.message);
     } finally {
@@ -376,10 +373,16 @@
     document.getElementById('previewMeta').innerHTML = `開立時間：${ticket.time} ｜ 核發：${ticket.issuer}<br>有效期限至：${ticket.expireDate}`;
   }
 
-  async function reprintLastTicket() {
-    if (!lastIssuedTicket) return;
-    if (!printCharacteristic) return alert('請先點選右上角「連接 58mm 藍牙出單機」');
-    showLoading('正在重新列印點數券...');
+  // --- 4B. 按鈕二：獨立列印已開立的點數券 ---
+  async function printCurrentTicket() {
+    if (!lastIssuedTicket) {
+      return alert('請先點選「✨ 開立點數券」產生單據！');
+    }
+    if (!printCharacteristic) {
+      return alert('尚未連接出單機！請先點選右上角「🖨️ 連接 58mm 藍牙出單機」。');
+    }
+
+    showLoading('正在傳送至 58mm 出單機列印...');
     try {
       await printTicket58mm(lastIssuedTicket);
     } catch (err) {
@@ -391,7 +394,6 @@
 
   // --- 5. 58mm 熱感應出單機點數券列印引擎（含 QR Code 與自動裁切） ---
   async function printTicket58mm(ticket) {
-    // 等待 QRCode 產出 canvas 或 img
     await new Promise(r => setTimeout(r, 80));
     const qrCanvas = document.querySelector('#qrcodeBox canvas');
     const qrImg = document.querySelector('#qrcodeBox img');
