@@ -180,7 +180,6 @@
 <canvas id="receiptCanvas" width="384" style="display:none;"></canvas>
 
 <script>
-  // ⚠️ 請將下方引號內的網址，替換為您部署的 Google Apps Script 網頁應用程式網址！
   const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz52F8ci4G9V_I_6IMRpAI7tC-LRSTywS1-llfQIcgyNRf3nLj7Rl218TegDz6Cdy8q/exec";
   const LOCAL_CACHE_KEY = "POS_LOCAL_CACHE_V1";
 
@@ -202,11 +201,6 @@
 
   // --- 1. 秒開架構（含資料結構驗證與自動清除壞快取） ---
   async function initPosSystem(forceRefresh) {
-    if (GAS_API_URL.includes("請貼上您的部署ID")) {
-      hideLoading();
-      return alert("請先編輯 index.html，將 GAS_API_URL 替換為您的 Google Apps Script 部署網址！");
-    }
-
     const syncBtn = document.getElementById('syncBtn');
     const cachedRaw = localStorage.getItem(LOCAL_CACHE_KEY);
     let hasValidCache = false;
@@ -551,9 +545,10 @@
     }
   }
 
+  // 防溢位分包傳送（若仍偶爾漏字，可將 chunkSize 調降為 20）
   async function sendToPrinter(fullPayload) {
     if (!printCharacteristic) throw new Error('尚未連接藍牙出單機');
-    const chunkSize = 100;
+    const chunkSize = 48;
     for (let i = 0; i < fullPayload.length; i += chunkSize) {
       const chunk = fullPayload.slice(i, i + chunkSize);
       if (printCharacteristic.properties.writeWithoutResponse) {
@@ -561,7 +556,7 @@
       } else {
         await printCharacteristic.writeValue(chunk);
       }
-      await new Promise(r => setTimeout(r, 12));
+      await new Promise(r => setTimeout(r, 22));
     }
   }
 
@@ -635,15 +630,15 @@
     }
   }
 
-  // --- 9. 通用 58mm 連續紙出單機列印引擎（含頂部超大黑底白字取餐號碼牌 + 自動裁切 + 錢箱脈衝） ---
+  // --- 9. 通用 58mm 出單機高清晰分段列印引擎（白底粗黑框 + 放大粗體 + 32px 防卡紙切片） ---
   async function printReceipt(callNumber, orderId, timeStr, items, subtotal, usedPoints, finalTotal, member, earnedPoints, updatedPoints) {
     const canvas = document.getElementById('receiptCanvas');
     const ctx = canvas.getContext('2d');
     const width = 384;
-    const lineHeight = 32;
-    const extraDiscountHeight = usedPoints > 0 ? 58 : 0;
-    const extraMemberHeight = member ? 85 : 0;
-    const height = 340 + items.length * lineHeight + extraDiscountHeight + extraMemberHeight;
+    const lineHeight = 40;
+    const extraDiscountHeight = usedPoints > 0 ? 74 : 0;
+    const extraMemberHeight = member ? 140 : 0;
+    const height = 390 + items.length * lineHeight + extraDiscountHeight + extraMemberHeight;
     
     canvas.width = width;
     canvas.height = height;
@@ -652,98 +647,128 @@
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, width, height);
 
-    // 2. 繪製頂部超大「取餐號碼牌」黑底白字區塊
+    // 2. 頂部「白底粗黑框」取餐號碼牌
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(10, 10, width - 20, 106);
+
     ctx.fillStyle = '#000000';
-    ctx.fillRect(10, 10, width - 20, 105);
-    
-    ctx.fillStyle = '#FFFFFF';
     ctx.textAlign = 'center';
-    ctx.font = 'bold 20px sans-serif';
-    ctx.fillText('取 餐 號 碼', width / 2, 38);
-    ctx.font = 'bold 56px sans-serif';
-    ctx.fillText(callNumber || '001', width / 2, 98);
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillText('取 餐 號 碼', width / 2, 42);
+    ctx.font = 'bold 62px sans-serif';
+    ctx.fillText(callNumber || '001', width / 2, 102);
 
-    // 3. 恢復靠左對齊與黑字，繪製訂單明細
+    // 3. 訂單基本資訊
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#000000';
-    ctx.font = '18px sans-serif';
-    ctx.fillText(`單號：${orderId}`, 10, 145);
-    ctx.fillText(`時間：${timeStr}`, 10, 171);
-    ctx.fillText('----------------------------------', 10, 195);
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText(`單號：${orderId}`, 8, 148);
+    ctx.fillText(`時間：${timeStr}`, 8, 178);
+    ctx.fillText('==========================', 8, 204);
 
-    let y = 225;
+    // 4. 商品明細（24px 粗體，金額靠右對齊）
+    let y = 240;
+    ctx.font = 'bold 24px sans-serif';
     items.forEach(item => {
       const sub = item.price * item.qty;
-      ctx.fillText(`${item.name} x${item.qty}`, 10, y);
-      ctx.fillText(`$${sub}`, 300, y);
+      ctx.textAlign = 'left';
+      ctx.fillText(`${item.name} x${item.qty}`, 8, y);
+      ctx.textAlign = 'right';
+      ctx.fillText(`$${sub}`, width - 8, y);
       y += lineHeight;
     });
 
-    ctx.fillText('----------------------------------', 10, y);
-    y += 28;
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('--------------------------', 8, y);
+    y += 34;
 
+    // 5. 小計與點數折抵
     if (usedPoints > 0) {
-      ctx.font = '18px sans-serif';
-      ctx.fillText('商品小計：', 10, y);
-      ctx.fillText(`$${subtotal}`, 290, y);
-      y += 28;
-      ctx.fillText('點數折抵：', 10, y);
-      ctx.fillText(`-$${usedPoints}`, 285, y);
-      y += 32;
+      ctx.font = 'bold 22px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('商品小計', 8, y);
+      ctx.textAlign = 'right';
+      ctx.fillText(`$${subtotal}`, width - 8, y);
+      y += 34;
+
+      ctx.textAlign = 'left';
+      ctx.fillText('點數折抵', 8, y);
+      ctx.textAlign = 'right';
+      ctx.fillText(`-$${usedPoints}`, width - 8, y);
+      y += 40;
     }
 
-    ctx.font = 'bold 26px sans-serif';
-    ctx.fillText(`實付金額：NT$ ${finalTotal}`, 10, y + 6);
-    y += 20;
+    // 6. 實付總金額（30px 超大粗體）
+    ctx.font = 'bold 30px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('實付金額', 8, y + 6);
+    ctx.textAlign = 'right';
+    ctx.fillText(`NT$${finalTotal}`, width - 8, y + 6);
+    y += 36;
 
+    // 7. 會員點數資訊（22px 粗體）
     if (member) {
-      ctx.font = '18px sans-serif';
-      ctx.fillText('----------------------------------', 10, y + 20);
-      ctx.fillText(`會員：${member.name} (${member.id})`, 10, y + 46);
-      ctx.fillText(`折抵 -${usedPoints} 點 / 新增 +${earnedPoints} 點`, 10, y + 72);
-      ctx.font = 'bold 18px sans-serif';
-      ctx.fillText(`目前剩餘點數：${updatedPoints} 點`, 10, y + 98);
-      y += 105;
+      ctx.textAlign = 'left';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText('--------------------------', 8, y + 10);
+      ctx.font = 'bold 22px sans-serif';
+      ctx.fillText(`會員：${member.name} (${member.id})`, 8, y + 44);
+      ctx.fillText(`折抵 -${usedPoints} 點 / 新增 +${earnedPoints} 點`, 8, y + 78);
+      ctx.fillText(`剩餘點數：${updatedPoints} 點`, 8, y + 112);
+      y += 135;
     }
     
-    ctx.font = '18px sans-serif';
-    ctx.fillText('謝謝惠顧，請留意叫號看板！', 65, y + 35);
+    // 8. 結尾提示（置中粗體）
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText('謝謝惠顧，請留意叫號看板！', width / 2, y + 36);
 
-    // 4. 轉換為 ESC/POS 光柵點陣指令 (GS v 0)
+    // 9. 轉黑白點陣並以 32px 分段送出（門檻 175 讓筆畫更紮實）
     const imgData = ctx.getImageData(0, 0, width, height).data;
     const bytesPerRow = width / 8;
-    const rasterData = new Uint8Array(bytesPerRow * height);
 
-    for (let row = 0; row < height; row++) {
-      for (let col = 0; col < bytesPerRow; col++) {
-        let byte = 0;
-        for (let bit = 0; bit < 8; bit++) {
-          const idx = (row * width + (col * 8 + bit)) * 4;
-          const brightness = (imgData[idx] + imgData[idx + 1] + imgData[idx + 2]) / 3;
-          if (brightness < 128) byte |= (1 << (7 - bit));
+    await sendToPrinter(new Uint8Array([0x1B, 0x40]));
+    await new Promise(r => setTimeout(r, 50));
+
+    const bandHeight = 32;
+    for (let startY = 0; startY < height; startY += bandHeight) {
+      const currentBandHeight = Math.min(bandHeight, height - startY);
+      const bandData = new Uint8Array(bytesPerRow * currentBandHeight);
+
+      for (let row = 0; row < currentBandHeight; row++) {
+        const yPos = startY + row;
+        for (let col = 0; col < bytesPerRow; col++) {
+          let byte = 0;
+          for (let bit = 0; bit < 8; bit++) {
+            const idx = (yPos * width + (col * 8 + bit)) * 4;
+            const brightness = (imgData[idx] + imgData[idx + 1] + imgData[idx + 2]) / 3;
+            if (brightness < 175) byte |= (1 << (7 - bit));
+          }
+          bandData[row * bytesPerRow + col] = byte;
         }
-        rasterData[row * bytesPerRow + col] = byte;
       }
+
+      const bandHeader = new Uint8Array([
+        0x1D, 0x76, 0x30, 0x00,
+        bytesPerRow & 0xFF, (bytesPerRow >> 8) & 0xFF,
+        currentBandHeight & 0xFF, (currentBandHeight >> 8) & 0xFF
+      ]);
+
+      const bandPayload = new Uint8Array(bandHeader.length + bandData.length);
+      bandPayload.set(bandHeader, 0);
+      bandPayload.set(bandData, bandHeader.length);
+
+      await sendToPrinter(bandPayload);
+      await new Promise(r => setTimeout(r, 60));
     }
 
-    const header = new Uint8Array([
-      0x1B, 0x40,
-      0x1D, 0x76, 0x30, 0x00,
-      bytesPerRow & 0xFF, (bytesPerRow >> 8) & 0xFF,
-      height & 0xFF, (height >> 8) & 0xFF
-    ]);
     const footer = new Uint8Array([
       0x0A, 0x0A, 0x0A, 0x0A,
       0x1D, 0x56, 0x41, 0x00,
       ...CASH_DRAWER_CMD
     ]);
-
-    const fullPayload = new Uint8Array(header.length + rasterData.length + footer.length);
-    fullPayload.set(header, 0);
-    fullPayload.set(rasterData, header.length);
-    fullPayload.set(footer, header.length + rasterData.length);
-
-    await sendToPrinter(fullPayload);
+    await sendToPrinter(footer);
   }
 
   function showLoading(text) {
