@@ -3,741 +3,560 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>校園榮譽點數自助加值機 (批次極速版)</title>
-  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <title>平興國小｜活動給點與點數券出單系統 (XP-Q90EC 極速版)</title>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
   <style>
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif; }
-    body { margin: 0; background: #0f172a; color: #f8fafc; height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+    body { margin: 0; background: #f3f4f6; color: #111827; min-height: 100vh; display: flex; flex-direction: column; }
 
-    /* 頂部狀態與模式切換列 */
-    .topbar { background: #1e293b; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #334155; flex-wrap: wrap; gap: 8px; flex-shrink: 0; }
-    .topbar-left { display: flex; align-items: center; gap: 10px; }
-    .topbar h1 { margin: 0; font-size: 20px; font-weight: 900; color: #fbbf24; letter-spacing: 0.5px; }
-    .cache-badge { background: #065f46; color: #6ee7b7; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 20px; }
+    /* 頂部導覽列 */
+    .topbar { background: #1e293b; color: #fff; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
+    .topbar h1 { margin: 0; font-size: 20px; font-weight: 900; display: flex; align-items: center; gap: 8px; }
+    .badge-tag { background: #fbbf24; color: #1e293b; font-size: 12px; padding: 3px 8px; border-radius: 6px; font-weight: 800; }
+    .btn-bt { background: #2563eb; color: #fff; border: none; padding: 10px 16px; border-radius: 10px; font-size: 14px; font-weight: 800; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+    .btn-bt.connected { background: #16a34a; }
+    .btn-bt:active { transform: scale(0.96); }
 
-    .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    
-    /* 雙模式膠囊切換器 */
-    .mode-switcher { background: #0f172a; padding: 3px; border-radius: 10px; display: flex; gap: 4px; border: 1.5px solid #334155; }
-    .mode-btn { background: transparent; color: #94a3b8; border: none; padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 800; cursor: pointer; transition: all 0.15s; }
-    .mode-btn.active { background: #2563eb; color: #fff; box-shadow: 0 2px 8px rgba(37, 99, 235, 0.4); }
+    /* 主容器 */
+    .container { flex: 1; max-width: 1040px; width: 100%; margin: 0 auto; padding: 20px; display: flex; gap: 20px; align-items: flex-start; }
+    .panel-left { flex: 1.35; background: #fff; border-radius: 20px; padding: 22px; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
+    .panel-right { flex: 1; background: #fff; border-radius: 20px; padding: 22px; box-shadow: 0 4px 16px rgba(0,0,0,0.06); position: sticky; top: 20px; }
 
-    .btn-top { background: #334155; color: #fff; border: 1px solid #475569; padding: 7px 12px; border-radius: 9px; font-size: 13px; font-weight: 700; cursor: pointer; }
-    .btn-top:active { transform: scale(0.96); }
+    .section-title { font-size: 16px; font-weight: 800; color: #374151; margin: 0 0 12px 0; display: flex; align-items: center; gap: 6px; }
+    .step-num { background: #1e293b; color: #fff; width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; }
 
-    /* 主版面容器 */
-    .main-wrap { flex: 1; min-height: 0; display: flex; gap: 18px; padding: 16px; overflow: hidden; }
+    /* 活動給點三選一卡片 */
+    .activity-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+    .act-card { background: #f8fafc; border: 2.5px solid #e2e8f0; border-radius: 16px; padding: 16px 10px; text-align: center; cursor: pointer; transition: all 0.15s ease; user-select: none; }
+    .act-card:active { transform: scale(0.96); }
+    .act-icon { font-size: 36px; margin-bottom: 6px; display: block; }
+    .act-name { font-size: 17px; font-weight: 900; color: #1e293b; display: block; }
+    .act-sub { font-size: 12px; color: #64748b; margin-top: 3px; display: block; }
 
-    /* 左側感應區 */
-    .scan-panel { flex: 1; min-height: 0; background: #1e293b; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; border: 2px solid #334155; position: relative; }
-    .scan-header { width: 100%; display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-shrink: 0; }
-    .step-pill { background: #2563eb; color: #fff; font-size: 15px; font-weight: 800; padding: 5px 12px; border-radius: 10px; }
-    .step-pill.step2 { background: #16a34a; }
+    /* 選中狀態配色 */
+    .act-card.active[data-act="圖推活動"] { background: #eff6ff; border-color: #2563eb; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2); }
+    .act-card.active[data-act="圖推活動"] .act-name { color: #1d4ed8; }
 
-    /* 平板模式：純鏡頭視窗（無手動輸入欄） */
-    .camera-viewport { width: 100%; flex: 1; min-height: 200px; background: #020617; border-radius: 16px; overflow: hidden; position: relative; display: flex; align-items: center; justify-content: center; border: 2px solid #475569; }
-    #reader { width: 100%; height: 100%; }
-    #reader video { object-fit: cover !important; border-radius: 14px; }
+    .act-card.active[data-act="英語活動"] { background: #f0fdf4; border-color: #16a34a; box-shadow: 0 4px 12px rgba(22, 163, 74, 0.2); }
+    .act-card.active[data-act="英語活動"] .act-name { color: #15803d; }
 
-    .scan-reticle { position: absolute; width: 220px; height: 220px; border: 3px solid #38bdf8; border-radius: 18px; box-shadow: 0 0 0 9999px rgba(2, 6, 23, 0.45); pointer-events: none; transition: border-color 0.2s; }
-    .scan-reticle.step2 { border-color: #4ade80; }
-    .scan-line { position: absolute; left: 12px; right: 12px; height: 3px; background: #38bdf8; box-shadow: 0 0 10px #38bdf8; animation: scanAnim 2s infinite ease-in-out; }
-    .scan-reticle.step2 .scan-line { background: #4ade80; box-shadow: 0 0 10px #4ade80; }
+    .act-card.active[data-act="快閃活動"] { background: #fffbeb; border-color: #f59e0b; box-shadow: 0 4px 12px rgba(245, 158, 11, 0.25); }
+    .act-card.active[data-act="快閃活動"] .act-name { color: #b45309; }
 
-    /* 桌機模式：純條碼掃描器感應視覺區（無鏡頭、無輸入欄） */
-    .desktop-scanner-box { width: 100%; flex: 1; min-height: 200px; background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%); border: 2.5px dashed #38bdf8; border-radius: 16px; display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; gap: 12px; }
-    .desktop-scanner-box.step2 { border-color: #4ade80; }
-    .scanner-gun-icon { font-size: 72px; animation: floatPulse 2.2s infinite ease-in-out; }
-    .desktop-main-hint { font-size: 24px; font-weight: 900; color: #f8fafc; line-height: 1.35; }
-    .desktop-sub-hint { font-size: 15px; color: #94a3b8; line-height: 1.5; max-width: 360px; }
-    .ready-signal { display: inline-flex; align-items: center; gap: 8px; background: rgba(56, 189, 248, 0.15); border: 1px solid #38bdf8; color: #7dd3fc; padding: 7px 16px; border-radius: 30px; font-size: 14px; font-weight: 800; }
-    .desktop-scanner-box.step2 .ready-signal { background: rgba(74, 222, 128, 0.15); border-color: #4ade80; color: #86efac; }
-    .pulse-dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; animation: blink 1s infinite; }
+    /* 點數選擇網格 */
+    .points-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 12px; }
+    .pt-btn { background: #f1f5f9; border: 2px solid #cbd5e1; border-radius: 12px; padding: 14px 4px; font-size: 20px; font-weight: 900; color: #1e293b; cursor: pointer; text-align: center; }
+    .pt-btn.active { background: #1e293b; border-color: #1e293b; color: #fbbf24; }
+    .pt-btn:active { transform: scale(0.95); }
 
-    /* 右側：操作狀態與常駐底部操作列 */
-    .right-panel { flex: 1.15; min-height: 0; background: #1e293b; border-radius: 20px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between; border: 2px solid #334155; overflow: hidden; }
-    .right-content-area { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+    .custom-pt-row { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+    .input-field { width: 100%; padding: 12px 14px; border: 1.5px solid #cbd5e1; border-radius: 12px; font-size: 16px; background: #f8fafc; }
+    .input-field:focus { outline: none; border-color: #2563eb; background: #fff; }
 
-    /* 狀態 1：待機引導 */
-    .idle-view { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 16px; }
-    .idle-icon { font-size: 64px; margin-bottom: 12px; }
-    .idle-title { font-size: 26px; font-weight: 900; color: #fff; margin-bottom: 8px; }
-    .idle-desc { font-size: 16px; color: #94a3b8; line-height: 1.6; }
+    /* 發點人與 PIN 碼區 */
+    .auth-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+    .remember-row { display: flex; align-items: center; gap: 6px; font-size: 14px; color: #475569; margin-bottom: 20px; cursor: pointer; }
 
-    /* 狀態 2：會員已登入 + 連續掃描多張點數單佇列 */
-    .batch-view { flex: 1; min-height: 0; display: none; flex-direction: column; overflow: hidden; }
-    .member-banner { background: #0f172a; border: 2px solid #3b82f6; border-radius: 14px; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-shrink: 0; }
-    .mem-info-left .mem-id { font-size: 12px; font-weight: 800; color: #60a5fa; }
-    .mem-info-left .mem-name { font-size: 22px; font-weight: 900; color: #fff; }
-    .mem-points-right { text-align: right; }
-    .mem-points-right .lbl { font-size: 12px; color: #94a3b8; }
-    .mem-points-right .val { font-size: 28px; font-weight: 900; color: #fbbf24; line-height: 1.1; }
+    /* 操作按鈕群組：上方兩個獨立按鈕 + 下方一鍵開立並列印主按鈕 */
+    .action-sub-group { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+    .btn-issue-only { background: #1e293b; color: #fff; border: none; padding: 14px 12px; border-radius: 14px; font-size: 17px; font-weight: 800; cursor: pointer; }
+    .btn-issue-only:active { transform: scale(0.97); }
 
-    .queue-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-shrink: 0; }
-    .queue-title { font-size: 15px; font-weight: 800; color: #e2e8f0; }
-    .queue-count-badge { background: #16a34a; color: #fff; font-size: 13px; font-weight: 800; padding: 3px 10px; border-radius: 20px; }
+    .btn-print-only { background: #0284c7; color: #fff; border: none; padding: 14px 12px; border-radius: 14px; font-size: 17px; font-weight: 800; cursor: pointer; }
+    .btn-print-only:active { transform: scale(0.97); }
+    .btn-print-only:disabled { background: #cbd5e1; color: #64748b; cursor: not-allowed; transform: none; }
 
-    .ticket-queue-list { flex: 1; min-height: 80px; background: #0f172a; border-radius: 12px; padding: 10px; overflow-y: auto; border: 1.5px solid #334155; display: flex; flex-direction: column; gap: 6px; }
-    .queue-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #64748b; text-align: center; font-size: 15px; line-height: 1.5; padding: 12px; }
-    .queue-item { background: #1e293b; border: 1px solid #334155; border-radius: 9px; padding: 8px 12px; display: flex; justify-content: space-between; align-items: center; animation: slideIn 0.2s ease; flex-shrink: 0; }
-    .q-code { font-family: monospace; font-size: 15px; font-weight: 800; color: #38bdf8; }
-    .q-tag { font-size: 12px; color: #94a3b8; margin-left: 6px; }
-    .btn-remove-item { background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); border-radius: 7px; padding: 3px 9px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .btn-issue-print { width: 100%; background: linear-gradient(135deg, #f59e0b, #ea580c); color: #fff; border: none; padding: 17px 14px; border-radius: 14px; font-size: 20px; font-weight: 900; cursor: pointer; box-shadow: 0 6px 18px rgba(234, 88, 12, 0.35); }
+    .btn-issue-print:active { transform: scale(0.98); }
 
-    /* 狀態 3：本次儲值摘要結算卡 */
-    .summary-view { flex: 1; min-height: 0; display: none; flex-direction: column; overflow: hidden; animation: popIn 0.25s ease; }
-    .summary-card { flex: 1; min-height: 0; background: #0f172a; border: 2px solid #10b981; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; overflow: hidden; }
-    .summary-top { text-align: center; border-bottom: 1.5px dashed #334155; padding-bottom: 10px; margin-bottom: 10px; flex-shrink: 0; }
-    .summary-badge { display: inline-block; background: #065f46; color: #34d399; font-size: 14px; font-weight: 900; padding: 4px 14px; border-radius: 20px; margin-bottom: 4px; }
-    .summary-member { font-size: 21px; font-weight: 900; color: #fff; }
-    
-    .summary-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; text-align: center; flex-shrink: 0; }
-    .stat-box { background: #1e293b; border-radius: 10px; padding: 8px 4px; }
-    .stat-lbl { font-size: 12px; color: #94a3b8; margin-bottom: 2px; }
-    .stat-val { font-size: 21px; font-weight: 900; color: #f8fafc; }
-    .stat-val.added { color: #34d399; }
-    .stat-val.total { color: #fbbf24; }
+    /* 右側：即時預覽與 QR Code 顯示區 */
+    .ticket-preview { border: 2px dashed #94a3b8; border-radius: 16px; padding: 20px; text-align: center; background: #fafafa; }
+    .ticket-school { font-size: 14px; font-weight: 800; color: #64748b; letter-spacing: 1px; }
+    .ticket-act-badge { display: inline-block; background: #1e293b; color: #fbbf24; font-size: 20px; font-weight: 900; padding: 6px 18px; border-radius: 30px; margin: 10px 0; }
+    .ticket-pts-big { font-size: 56px; font-weight: 900; color: #111827; line-height: 1.05; margin: 6px 0; }
+    .ticket-pts-big span { font-size: 22px; }
+    .ticket-note { font-size: 15px; color: #475569; min-height: 22px; margin-bottom: 12px; }
 
-    .summary-details { flex: 1; min-height: 60px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
-    .sum-row { background: #1e293b; padding: 8px 12px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; font-size: 14px; flex-shrink: 0; }
-    .sum-row.ok { border-left: 4px solid #10b981; }
-    .sum-row.fail { border-left: 4px solid #ef4444; color: #fca5a5; }
+    #qrcodeBox { width: 180px; height: 180px; margin: 12px auto; background: #fff; padding: 10px; border-radius: 12px; border: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: center; }
+    .qr-placeholder { color: #94a3b8; font-size: 14px; line-height: 1.5; }
+    .ticket-uuid { font-family: monospace; font-size: 15px; font-weight: 800; color: #334155; margin-top: 6px; }
+    .ticket-meta { font-size: 13px; color: #64748b; margin-top: 8px; line-height: 1.5; }
 
-    /* 常駐固定底部操作列 */
-    .fixed-bottom-bar { flex-shrink: 0; padding-top: 12px; margin-top: 10px; border-top: 1.5px solid #334155; display: flex; gap: 10px; }
-    .btn-cancel { flex: 0.45; background: #475569; color: #fff; border: none; padding: 14px 10px; border-radius: 13px; font-size: 16px; font-weight: 800; cursor: pointer; }
-    .btn-confirm { flex: 1; background: linear-gradient(135deg, #22c55e, #16a34a); color: #fff; border: none; padding: 14px 12px; border-radius: 13px; font-size: 20px; font-weight: 900; cursor: pointer; box-shadow: 0 4px 14px rgba(22, 163, 74, 0.4); }
-    .btn-confirm:disabled { background: #334155; color: #64748b; box-shadow: none; cursor: not-allowed; }
-    .btn-confirm:active:not(:disabled), .btn-cancel:active { transform: scale(0.97); }
-    .btn-next-student { width: 100%; background: #2563eb; color: #fff; border: none; padding: 15px; border-radius: 13px; font-size: 19px; font-weight: 900; cursor: pointer; display: none; }
+    /* 載入遮罩 */
+    #loadingOverlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.72); color: #fff; display: none; flex-direction: column; justify-content: center; align-items: center; gap: 12px; font-size: 20px; font-weight: 800; z-index: 999; }
 
-    /* 頂部浮動通知與處理遮罩 */
-    #toastBanner { position: fixed; top: 68px; left: 50%; transform: translateX(-50%); background: #2563eb; color: #fff; padding: 10px 22px; border-radius: 30px; font-size: 15px; font-weight: 800; box-shadow: 0 8px 24px rgba(0,0,0,0.45); z-index: 999; display: none; white-space: nowrap; }
-    #toastBanner.error { background: #dc2626; }
-    #toastBanner.success { background: #16a34a; }
-
-    #loadingOverlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.85); color: #fbbf24; display: none; flex-direction: column; justify-content: center; align-items: center; gap: 14px; font-size: 22px; font-weight: 900; z-index: 1000; }
-
-    @keyframes scanAnim { 0%, 100% { top: 18px; } 50% { top: 196px; } }
-    @keyframes floatPulse { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
-    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
-    @keyframes slideIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: translateX(0); } }
-    @keyframes popIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
-
-    @media (max-width: 820px) {
-      body { height: auto; min-height: 100dvh; overflow-y: auto; }
-      .main-wrap { flex-direction: column; overflow: visible; }
-      .camera-viewport, .desktop-scanner-box { min-height: 240px; }
-      .right-panel { overflow: visible; }
+    @media (max-width: 780px) {
+      .container { flex-direction: column; }
+      .panel-left, .panel-right { width: 100%; position: static; }
+      .activity-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .act-name { font-size: 15px; }
     }
   </style>
 </head>
 <body>
 
-<div id="loadingOverlay">正在批次核銷點數單據...</div>
-<div id="toastBanner">已加入待儲值清單</div>
+<div id="loadingOverlay">正在開立點數單據...</div>
 
 <div class="topbar">
-  <div class="topbar-left">
-    <h1>🏫 校園榮譽點數自助加值機</h1>
-    <span id="cacheStatus" class="cache-badge">⚡ 會員快取載入中</span>
-  </div>
-
-  <div class="topbar-right">
-    <div class="mode-switcher">
-      <button type="button" id="btnModeTablet" class="mode-btn active" onclick="setDeviceMode('tablet')">📱 平板模式 (鏡頭)</button>
-      <button type="button" id="btnModeDesktop" class="mode-btn" onclick="setDeviceMode('desktop')">🖥️ 桌機模式 (掃描器)</button>
-    </div>
-    <button type="button" id="switchCamBtn" class="btn-top" onclick="switchCamera()">🔄 切換鏡頭</button>
-    <button type="button" class="btn-top" onclick="syncMembersCache(true)">↻ 更新名單</button>
-  </div>
+  <h1>🎖️ 教師活動給點系統 <span class="badge-tag">XP-Q90EC 硬體極速版</span></h1>
+  <button id="btBtn" class="btn-bt" onclick="connectPrinter()">🖨️ 連接 58mm 藍牙出單機</button>
 </div>
 
-<div class="main-wrap">
-  <!-- 左側：感應與掃描區 -->
-  <div class="scan-panel">
-    <div class="scan-header">
-      <span id="stepPill" class="step-pill">步驟 1：掃描學生會員卡</span>
-      <span id="modeSubLabel" style="font-size:13px; color:#94a3b8;">前置鏡頭掃碼中</span>
-    </div>
-
-    <!-- 模式 A：平板模式（純鏡頭，無手動輸入欄） -->
-    <div id="cameraViewport" class="camera-viewport">
-      <div id="reader"></div>
-      <div id="scanReticle" class="scan-reticle">
-        <div class="scan-line"></div>
+<div class="container">
+  <!-- 左側：設定給點條件 -->
+  <div class="panel-left">
+    <div class="section-title"><span class="step-num">1</span> 選擇活動給點項目</div>
+    <div class="activity-grid">
+      <div class="act-card active" data-act="圖推活動" onclick="selectActivity(this)">
+        <span class="act-icon">📚</span>
+        <span class="act-name">圖推活動</span>
+        <span class="act-sub">閱讀推廣 / 圖書館任務</span>
+      </div>
+      <div class="act-card" data-act="英語活動" onclick="selectActivity(this)">
+        <span class="act-icon">🔤</span>
+        <span class="act-name">英語活動</span>
+        <span class="act-sub">雙語互動 / 英語角挑戰</span>
+      </div>
+      <div class="act-card" data-act="快閃活動" onclick="selectActivity(this)">
+        <span class="act-icon">⚡</span>
+        <span class="act-name">快閃活動</span>
+        <span class="act-sub">限時任務 / 驚喜加碼</span>
       </div>
     </div>
 
-    <!-- 模式 B：桌機模式（無鏡頭、無輸入欄，純條碼掃描器引導） -->
-    <div id="desktopScannerBox" class="desktop-scanner-box">
-      <div class="scanner-gun-icon">🔫</div>
-      <div class="desktop-main-hint" id="desktopMainHint">請拿條碼掃描器<br>直接掃描「學生會員卡」</div>
-      <div class="desktop-sub-hint" id="desktopSubHint">不需要點選螢幕或輸入文字，對準條碼按下掃描器即可自動感應！</div>
-      <div class="ready-signal"><span class="pulse-dot"></span><span id="desktopReadyText">條碼掃描器感應待命中</span></div>
+    <div style="margin-bottom: 20px;">
+      <input type="text" id="noteInput" class="input-field" placeholder="選填：補充活動細項（例如：完成閱讀闖關）" oninput="updatePreview()">
     </div>
+
+    <div class="section-title"><span class="step-num">2</span> 選擇發放點數（單張上限 20 點）</div>
+    <div class="points-grid">
+      <button type="button" class="pt-btn active" onclick="selectPoints(1, this)">+1</button>
+      <button type="button" class="pt-btn" onclick="selectPoints(2, this)">+2</button>
+      <button type="button" class="pt-btn" onclick="selectPoints(3, this)">+3</button>
+      <button type="button" class="pt-btn" onclick="selectPoints(5, this)">+5</button>
+      <button type="button" class="pt-btn" onclick="selectPoints(10, this)">+10</button>
+    </div>
+    <div class="custom-pt-row">
+      <span style="font-size:14px; font-weight:700; color:#475569; white-space:nowrap;">自訂點數：</span>
+      <input type="number" id="customPointsInput" class="input-field" value="1" min="1" max="20" oninput="onCustomPointsInput()">
+    </div>
+
+    <div class="section-title"><span class="step-num">3</span> 發點老師與授權驗證</div>
+    <div class="auth-grid">
+      <div>
+        <input type="text" id="issuerInput" class="input-field" placeholder="老師姓名 / 處室 (如 教務處)" oninput="updatePreview()">
+      </div>
+      <div>
+        <input type="password" id="pinInput" class="input-field" inputmode="numeric" placeholder="請輸入授權 PIN 碼">
+      </div>
+    </div>
+    <label class="remember-row">
+      <input type="checkbox" id="rememberAuthChk" checked>
+      <span>記住本次老師姓名與 PIN 碼（連續發點免重輸）</span>
+    </label>
+
+    <!-- 獨立雙按鈕 + 一鍵開立並列印按鈕 -->
+    <div class="action-sub-group">
+      <button type="button" class="btn-issue-only" onclick="handleIssueTicket(false)">✨ 開立點數券</button>
+      <button type="button" id="printTicketBtn" class="btn-print-only" onclick="printCurrentTicket()" disabled>🖨️ 列印點數券</button>
+    </div>
+    <button type="button" class="btn-issue-print" onclick="handleIssueTicket(true)">⚡ 開立點數券並列印</button>
   </div>
 
-  <!-- 右側：操作狀態與常駐底部按鈕區 -->
-  <div class="right-panel">
-    <div class="right-content-area">
-      <!-- 1. 待機畫面 -->
-      <div id="idleView" class="idle-view">
-        <div class="idle-icon">🪪</div>
-        <div class="idle-title">歡迎使用點數自助加值機</div>
-        <div class="idle-desc">
-          請先感應您的<strong>學生會員卡</strong><br>
-          登入後可一次<strong>連續掃描多張點數單 QR Code</strong> 再確認儲值！
-        </div>
+  <!-- 右側：即時預覽與 QR Code 顯示 -->
+  <div class="panel-right">
+    <div class="section-title">🎫 點數兌換券預覽 / 現場掃描</div>
+    <div class="ticket-preview">
+      <div class="ticket-school">校園榮譽點數兌換券</div>
+      <div class="ticket-act-badge" id="previewActivity">📚 圖推活動</div>
+      <div class="ticket-pts-big">+<span id="previewPoints">1</span> <span>點</span></div>
+      <div class="ticket-note" id="previewNote">請至點數加值機掃描 QR Code 儲值</div>
+
+      <div id="qrcodeBox">
+        <div class="qr-placeholder">點選「開立點數券」或<br>「開立點數券並列印」<br>將在此產生專屬 QR Code</div>
       </div>
 
-      <!-- 2. 已登入會員 + 多筆點數單佇列畫面 -->
-      <div id="batchView" class="batch-view">
-        <div class="member-banner">
-          <div class="mem-info-left">
-            <div class="mem-id" id="memIdText">編號：M001</div>
-            <div class="mem-name" id="memNameText">王小明</div>
-          </div>
-          <div class="mem-points-right">
-            <div class="lbl">目前擁有點數</div>
-            <div class="val"><span id="memPointsText">0</span> 點</div>
-          </div>
-        </div>
-
-        <div class="queue-header">
-          <span class="queue-title">📋 待儲值點數單清單（可連續掃描多張）</span>
-          <span class="queue-count-badge" id="queueCountBadge">已掃描 0 張</span>
-        </div>
-
-        <div class="ticket-queue-list" id="ticketQueueList">
-          <div class="queue-empty">
-            📲 請連續掃描老師發的「點數單 QR Code」<br>
-            掃描完所有單據後，按下方的綠色「確認儲值」按鈕！
-          </div>
-        </div>
-      </div>
-
-      <!-- 3. 本次儲值摘要畫面 -->
-      <div id="summaryView" class="summary-view">
-        <div class="summary-card">
-          <div class="summary-top">
-            <div class="summary-badge">🎉 本次儲值完成摘要</div>
-            <div class="summary-member" id="sumMemberName">王小明 (M001)</div>
-          </div>
-
-          <div class="summary-stats">
-            <div class="stat-box">
-              <div class="stat-lbl">原有總點數</div>
-              <div class="stat-val" id="sumBeforePts">0</div>
-            </div>
-            <div class="stat-box">
-              <div class="stat-lbl">本次新增點數</div>
-              <div class="stat-val added" id="sumAddedPts">+0</div>
-            </div>
-            <div class="stat-box">
-              <div class="stat-lbl">最新可用總點數</div>
-              <div class="stat-val total" id="sumAfterPts">0</div>
-            </div>
-          </div>
-
-          <div class="summary-details" id="sumDetailsList"></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 常駐固定在右側底部的操作按鈕列 -->
-    <div class="fixed-bottom-bar" id="fixedBottomBar">
-      <button type="button" id="cancelBtn" class="btn-cancel" onclick="resetSession()" style="display:none;">取消 / 登出</button>
-      <button type="button" id="confirmRedeemBtn" class="btn-confirm" onclick="confirmBatchRedeem()" disabled>✅ 確認儲值（請先掃描會員卡）</button>
-      <button type="button" id="nextStudentBtn" class="btn-next-student" onclick="resetSession()">完成 / 換下一位同學 (<span id="logoutCountdown">12</span>s)</button>
+      <div class="ticket-uuid" id="previewUuid">尚未開立單據</div>
+      <div class="ticket-meta" id="previewMeta">單據有效期限：開立後 7 天內</div>
     </div>
   </div>
 </div>
 
 <script>
   const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz52F8ci4G9V_I_6IMRpAI7tC-LRSTywS1-llfQIcgyNRf3nLj7Rl218TegDz6Cdy8q/exec";
-  const CACHE_KEY = "KIOSK_MEMBERS_CACHE_V1";
-  const DEVICE_MODE_KEY = "KIOSK_DEVICE_MODE_V1";
+  const TEACHER_AUTH_KEY = "TEACHER_POINTS_AUTH_V1";
 
-  let deviceMode = "tablet";
-  let membersMap = {};
-  let currentMember = null;
-  let scannedTickets = [];
-  
-  let html5QrCode = null;
-  let facingMode = "user";
-  let isCameraRunning = false;
-  let isProcessing = false;
-  let lastScannedCode = "";
-  let lastScanTime = 0;
-  let logoutTimer = null;
+  let selectedActivity = "圖推活動";
+  let selectedPoints = 1;
+  let printCharacteristic = null;
+  let lastIssuedTicket = null;
 
   document.addEventListener('DOMContentLoaded', () => {
-    syncMembersCache(false);
-    const savedMode = localStorage.getItem(DEVICE_MODE_KEY);
-    if (savedMode === 'desktop' || savedMode === 'tablet') {
-      setDeviceMode(savedMode);
-    } else {
-      const isTouchTablet = ('ontouchstart' in window) && window.innerWidth <= 1180;
-      setDeviceMode(isTouchTablet ? 'tablet' : 'desktop');
-    }
+    restoreTeacherAuth();
+    updatePreview();
   });
 
-  // --- 1. 平板模式 / 桌機模式 切換 ---
-  async function setDeviceMode(mode) {
-    deviceMode = mode;
-    localStorage.setItem(DEVICE_MODE_KEY, mode);
-
-    const btnTablet = document.getElementById('btnModeTablet');
-    const btnDesktop = document.getElementById('btnModeDesktop');
-    const camViewport = document.getElementById('cameraViewport');
-    const desktopBox = document.getElementById('desktopScannerBox');
-    const switchCamBtn = document.getElementById('switchCamBtn');
-
-    if (mode === 'tablet') {
-      btnTablet.classList.add('active');
-      btnDesktop.classList.remove('active');
-      camViewport.style.display = 'flex';
-      desktopBox.style.display = 'none';
-      switchCamBtn.style.display = 'inline-block';
-      updateStepUI();
-      startCamera();
-    } else {
-      btnDesktop.classList.add('active');
-      btnTablet.classList.remove('active');
-      camViewport.style.display = 'none';
-      desktopBox.style.display = 'flex';
-      switchCamBtn.style.display = 'none';
-      updateStepUI();
-      await stopCamera();
-    }
-  }
-
-  // --- 2. 本機會員預載快取 ---
-  async function syncMembersCache(forceRefresh) {
-    const statusEl = document.getElementById('cacheStatus');
-    const cachedRaw = localStorage.getItem(CACHE_KEY);
-    let hasCache = false;
-
-    if (cachedRaw && !forceRefresh) {
-      try {
-        const parsed = JSON.parse(cachedRaw);
-        if (parsed && typeof parsed === 'object') {
-          membersMap = parsed;
-          statusEl.innerText = `⚡ 已快取 ${Object.keys(membersMap).length} 位會員`;
-          hasCache = true;
-        }
-      } catch (e) {
-        localStorage.removeItem(CACHE_KEY);
-      }
-    }
-
-    if (!hasCache || forceRefresh) statusEl.innerText = '↻ 同步名單中...';
-
+  // --- 1. 記憶老師姓名與 PIN 碼 ---
+  function restoreTeacherAuth() {
     try {
-      const res = await fetch(`${GAS_API_URL}?action=getInitData${forceRefresh ? '&force=1' : ''}`);
-      const data = await res.json();
-      if (data && data.members) {
-        membersMap = data.members;
-        localStorage.setItem(CACHE_KEY, JSON.stringify(membersMap));
-        statusEl.innerText = `⚡ 已快取 ${Object.keys(membersMap).length} 位會員`;
-      }
-    } catch (err) {
-      if (!hasCache) statusEl.innerText = '⚠️ 離線模式';
+      const saved = JSON.parse(localStorage.getItem(TEACHER_AUTH_KEY) || '{}');
+      if (saved.issuer) document.getElementById('issuerInput').value = saved.issuer;
+      if (saved.pin) document.getElementById('pinInput').value = saved.pin;
+    } catch (e) {}
+  }
+
+  function saveTeacherAuth(issuer, pin) {
+    if (document.getElementById('rememberAuthChk').checked) {
+      localStorage.setItem(TEACHER_AUTH_KEY, JSON.stringify({ issuer, pin }));
+    } else {
+      localStorage.removeItem(TEACHER_AUTH_KEY);
     }
   }
 
-  // --- 3. 平板鏡頭控制（含掃描瞬間凍結優化） ---
-  function startCamera() {
-    if (deviceMode !== 'tablet' || isCameraRunning) return;
-    if (typeof Html5Qrcode === 'undefined') {
-      setTimeout(startCamera, 300);
-      return;
-    }
-
-    document.getElementById('modeSubLabel').innerText = facingMode === 'user' ? '前置鏡頭掃碼中' : '後置鏡頭掃碼中';
-    html5QrCode = new Html5Qrcode("reader");
-    html5QrCode.start(
-      { facingMode: facingMode },
-      { fps: 12, qrbox: { width: 220, height: 220 }, disableFlip: false },
-      onCodeDetected,
-      () => {}
-    ).then(() => {
-      isCameraRunning = true;
-    }).catch(() => {
-      if (facingMode === 'user') {
-        facingMode = 'environment';
-        startCamera();
-      } else {
-        showToast('無法開啟平板相機，請確認已允許相機權限', 'error');
-      }
-    });
+  // --- 2. 活動項目與點數選擇 ---
+  function selectActivity(cardEl) {
+    document.querySelectorAll('.act-card').forEach(c => c.classList.remove('active'));
+    cardEl.classList.add('active');
+    selectedActivity = cardEl.getAttribute('data-act');
+    updatePreview();
   }
 
-  async function stopCamera() {
-    if (html5QrCode && isCameraRunning) {
-      try {
-        await html5QrCode.stop();
-        html5QrCode.clear();
-      } catch (e) {}
-    }
-    isCameraRunning = false;
+  function selectPoints(pts, btnEl) {
+    document.querySelectorAll('.pt-btn').forEach(b => b.classList.remove('active'));
+    btnEl.classList.add('active');
+    selectedPoints = pts;
+    document.getElementById('customPointsInput').value = pts;
+    updatePreview();
   }
 
-  async function switchCamera() {
-    facingMode = (facingMode === 'user') ? 'environment' : 'user';
-    await stopCamera();
-    startCamera();
+  function onCustomPointsInput() {
+    document.querySelectorAll('.pt-btn').forEach(b => b.classList.remove('active'));
+    let val = Math.floor(Number(document.getElementById('customPointsInput').value) || 1);
+    if (val < 1) val = 1;
+    if (val > 20) val = 20;
+    selectedPoints = val;
+    updatePreview();
   }
 
-  function pauseCamera() {
-    if (html5QrCode && isCameraRunning) {
-      try { html5QrCode.pause(true); } catch (e) {}
-    }
+  function getComposedReason() {
+    const note = document.getElementById('noteInput').value.trim();
+    return note ? `${selectedActivity} - ${note}` : selectedActivity;
   }
 
-  function resumeCamera() {
-    if (html5QrCode && isCameraRunning && deviceMode === 'tablet') {
-      try { html5QrCode.resume(); } catch (e) {}
-    }
+  function updatePreview() {
+    const icons = { "圖推活動": "📚", "英語活動": "🔤", "快閃活動": "⚡" };
+    document.getElementById('previewActivity').innerText = `${icons[selectedActivity] || '🎖️'} ${selectedActivity}`;
+    document.getElementById('previewPoints').innerText = selectedPoints;
+    
+    const note = document.getElementById('noteInput').value.trim();
+    const issuer = document.getElementById('issuerInput').value.trim();
+    const descParts = [];
+    if (note) descParts.push(`細項：${note}`);
+    if (issuer) descParts.push(`核發：${issuer}`);
+    document.getElementById('previewNote').innerText = descParts.length > 0 
+      ? descParts.join(' ｜ ') 
+      : '請至點數加值機掃描 QR Code 儲值';
   }
 
-  // --- 4. 桌機模式／外接條碼掃描器全局無框監聽 ---
-  let barcodeBuf = '';
-  let barcodeTimer = null;
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      if (barcodeBuf.length >= 2) {
-        onCodeDetected(barcodeBuf);
-      }
-      barcodeBuf = '';
-      clearTimeout(barcodeTimer);
-    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      barcodeBuf += e.key;
-      clearTimeout(barcodeTimer);
-      barcodeTimer = setTimeout(() => { barcodeBuf = ''; }, 300);
+  // --- 3. 連接 58mm 藍牙出單機 (BLE) ---
+  async function connectPrinter() {
+    if (!('bluetooth' in navigator)) {
+      return alert('此瀏覽器不支援 Web Bluetooth（iPad 請使用 Bluefy，電腦請使用 Chrome 或 Edge）。');
     }
-  });
+    try {
+      const optionalServices = [
+        '000018f0-0000-1000-8000-00805f9b34fb',
+        'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+        '49535343-fe7d-4ae5-8fa9-9fafd205e455'
+      ];
+      const device = await navigator.bluetooth.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: optionalServices
+      });
+      const server = await device.gatt.connect();
+      const services = await server.getPrimaryServices();
 
-  // --- 5. 掃碼統一處理入口 ---
-  function onCodeDetected(rawText) {
-    const code = String(rawText || '').trim().toUpperCase();
-    if (!code || isProcessing) return;
-
-    const now = Date.now();
-    if (code === lastScannedCode && now - lastScanTime < 1200) return;
-    lastScannedCode = code;
-    lastScanTime = now;
-
-    if (document.getElementById('summaryView').style.display === 'flex') {
-      resetSession();
-    }
-
-    if (deviceMode === 'tablet') pauseCamera();
-    playBeep();
-
-    if (code.startsWith('PT-')) {
-      if (!currentMember) {
-        showToast('⚠️ 請先掃描「學生會員卡」，再掃點數單！', 'error');
-      } else {
-        addTicketToQueue(code);
-      }
-      if (deviceMode === 'tablet') setTimeout(resumeCamera, 450);
-      return;
-    }
-
-    loginMemberFast(code);
-    if (deviceMode === 'tablet') setTimeout(resumeCamera, 450);
-  }
-
-  async function loginMemberFast(memberId) {
-    const cached = membersMap[memberId];
-    if (cached) {
-      enterBatchMode(cached);
-      fetch(`${GAS_API_URL}?action=getMember&id=${encodeURIComponent(memberId)}&force=1`)
-        .then(r => r.json())
-        .then(fresh => {
-          if (fresh && fresh.found && currentMember && currentMember.id.toUpperCase() === memberId) {
-            membersMap[memberId] = fresh;
-            localStorage.setItem(CACHE_KEY, JSON.stringify(membersMap));
-            currentMember = fresh;
-            document.getElementById('memPointsText').innerText = fresh.points;
+      for (const service of services) {
+        const characteristics = await service.getCharacteristics();
+        for (const char of characteristics) {
+          if (char.properties.write || char.properties.writeWithoutResponse) {
+            printCharacteristic = char;
+            break;
           }
-        }).catch(() => {});
-      return;
-    }
+        }
+        if (printCharacteristic) break;
+      }
 
-    showToast('正在查詢新會員資料...', 'info');
-    try {
-      const res = await fetch(`${GAS_API_URL}?action=getMember&id=${encodeURIComponent(memberId)}&force=1`);
-      const data = await res.json();
-      if (data && data.found) {
-        membersMap[memberId] = data;
-        localStorage.setItem(CACHE_KEY, JSON.stringify(membersMap));
-        enterBatchMode(data);
+      if (printCharacteristic) {
+        const btBtn = document.getElementById('btBtn');
+        btBtn.innerText = `🟢 已連：${device.name || 'XP-Q90EC'}`;
+        btBtn.classList.add('connected');
       } else {
-        showToast(data.message || `查無會員編號：${memberId}`, 'error');
+        alert('找不到藍牙寫入通道，請確認出單機已開啟並支援 BLE。');
       }
     } catch (err) {
-      showToast('網路連線失敗，請重試', 'error');
+      alert('藍牙連線失敗：' + err.message);
     }
   }
 
-  function enterBatchMode(member) {
-    clearInterval(logoutTimer);
-    currentMember = member;
-    scannedTickets = [];
+  // --- 4A. 開立點數券（autoPrint = false 僅開立；autoPrint = true 開立後自動列印） ---
+  async function handleIssueTicket(autoPrint) {
+    const issuer = document.getElementById('issuerInput').value.trim() || '老師';
+    const pin = document.getElementById('pinInput').value.trim();
 
-    document.getElementById('idleView').style.display = 'none';
-    document.getElementById('summaryView').style.display = 'none';
-    document.getElementById('batchView').style.display = 'flex';
-
-    document.getElementById('cancelBtn').style.display = 'block';
-    document.getElementById('confirmRedeemBtn').style.display = 'block';
-    document.getElementById('nextStudentBtn').style.display = 'none';
-
-    document.getElementById('memIdText').innerText = `編號：${member.id}`;
-    document.getElementById('memNameText').innerText = member.name;
-    document.getElementById('memPointsText').innerText = member.points;
-
-    renderTicketQueue();
-    updateStepUI();
-    showToast(`👋 歡迎 ${member.name}，請連續掃描點數單！`, 'success');
-  }
-
-  function addTicketToQueue(ticketCode) {
-    if (scannedTickets.includes(ticketCode)) {
-      showToast(`⚠️ 此張單據 (${ticketCode}) 已在清單中！`, 'error');
-      return;
-    }
-    scannedTickets.push(ticketCode);
-    renderTicketQueue();
-    showToast(`✅ 已加入第 ${scannedTickets.length} 張點數單 (${ticketCode})`, 'success');
-  }
-
-  function removeTicketFromQueue(index) {
-    scannedTickets.splice(index, 1);
-    renderTicketQueue();
-  }
-
-  function renderTicketQueue() {
-    const listEl = document.getElementById('ticketQueueList');
-    const countBadge = document.getElementById('queueCountBadge');
-    const confirmBtn = document.getElementById('confirmRedeemBtn');
-
-    countBadge.innerText = `已掃描 ${scannedTickets.length} 張`;
-    confirmBtn.innerText = `✅ 確認儲值 (${scannedTickets.length} 張)`;
-    confirmBtn.disabled = scannedTickets.length === 0;
-
-    if (scannedTickets.length === 0) {
-      listEl.innerHTML = `
-        <div class="queue-empty">
-          📲 請連續掃描老師發的「點數單 QR Code」<br>
-          掃描完所有單據後，按下方的綠色「確認儲值」按鈕！
-        </div>`;
-      return;
+    if (!pin) {
+      document.getElementById('pinInput').focus();
+      return alert('請輸入老師授權 PIN 碼！');
     }
 
-    listEl.innerHTML = scannedTickets.map((code, idx) => `
-      <div class="queue-item">
-        <div>
-          <span class="q-code">#${idx + 1} ｜ ${code}</span>
-          <span class="q-tag">待核銷儲值</span>
-        </div>
-        <button type="button" class="btn-remove-item" onclick="removeTicketFromQueue(${idx})">移除</button>
-      </div>
-    `).join('');
-  }
+    const pts = Math.floor(Number(document.getElementById('customPointsInput').value) || selectedPoints);
+    if (pts < 1 || pts > 20) {
+      return alert('單張點數必須介於 1 ~ 20 點之間！');
+    }
 
-  // --- 6. 單次批次送出核銷（對接 Code.gs redeemTicketsBatch） ---
-  async function confirmBatchRedeem() {
-    if (!currentMember || scannedTickets.length === 0 || isProcessing) return;
-
-    isProcessing = true;
-    if (deviceMode === 'tablet') pauseCamera();
-    const overlay = document.getElementById('loadingOverlay');
-    overlay.innerText = `正在一次核銷 ${scannedTickets.length} 張點數單...`;
-    overlay.style.display = 'flex';
-
-    const beforePoints = Number(currentMember.points) || 0;
+    const reason = getComposedReason();
+    showLoading('正在向雲端開立活動點數單...');
 
     try {
-      const res = await fetch(GAS_API_URL, {
+      const response = await fetch(GAS_API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
-          action: 'redeemTicketsBatch',
-          memberId: currentMember.id,
-          ticketUuids: scannedTickets
+          action: 'createTicket',
+          points: pts,
+          reason: reason,
+          issuer: issuer,
+          pin: pin
         })
       });
-      const data = await res.json();
+      const res = await response.json();
 
-      if (data && data.success) {
-        const latestPoints = Number(data.newPoints);
-        currentMember.points = latestPoints;
+      if (!res.success) {
+        hideLoading();
+        return alert(res.message || '開立單據失敗');
+      }
 
-        const memKey = currentMember.id.toUpperCase();
-        if (membersMap[memKey]) {
-          membersMap[memKey].points = latestPoints;
-          localStorage.setItem(CACHE_KEY, JSON.stringify(membersMap));
+      saveTeacherAuth(issuer, pin);
+      lastIssuedTicket = {
+        ...res,
+        activityName: selectedActivity,
+        noteText: document.getElementById('noteInput').value.trim()
+      };
+
+      // 在右側預覽區繪製清晰 QR Code 並啟用「列印點數券」按鈕
+      renderPreviewQrCode(lastIssuedTicket);
+      document.getElementById('printTicketBtn').disabled = false;
+
+      // 若點選「⚡ 開立點數券並列印」，接續執行硬體字庫極速出單
+      if (autoPrint) {
+        if (!printCharacteristic) {
+          hideLoading();
+          return alert('單據已開立成功！\n（尚未連接 58mm 出單機，若需紙本請先連接藍牙後再按「🖨️ 列印點數券」）');
         }
-
-        showRedeemSummary(
-          Number(data.beforePoints ?? beforePoints),
-          Number(data.totalAdded || 0),
-          latestPoints,
-          data.results || []
-        );
-      } else {
-        showToast('❌ ' + (data.message || '批次儲值失敗'), 'error');
+        showLoading('單據已開立，正在極速列印點數券...');
+        try {
+          await printTicketHardware(lastIssuedTicket);
+        } catch (printErr) {
+          alert('單據已開立，但出單機列印失敗：' + printErr.message);
+        }
       }
     } catch (err) {
-      showToast('網路連線異常，請重試', 'error');
+      alert('連線伺服器錯誤：' + err.message);
     } finally {
-      overlay.style.display = 'none';
-      isProcessing = false;
-      if (deviceMode === 'tablet') resumeCamera();
+      hideLoading();
     }
   }
 
-  function showRedeemSummary(beforePts, addedPts, afterPts, results) {
-    document.getElementById('batchView').style.display = 'none';
-    document.getElementById('summaryView').style.display = 'flex';
-
-    document.getElementById('cancelBtn').style.display = 'none';
-    document.getElementById('confirmRedeemBtn').style.display = 'none';
-    document.getElementById('nextStudentBtn').style.display = 'block';
-
-    document.getElementById('sumMemberName').innerText = `${currentMember.name} (${currentMember.id})`;
-    document.getElementById('sumBeforePts').innerText = `${beforePts} 點`;
-    document.getElementById('sumAddedPts').innerText = `+${addedPts} 點`;
-    document.getElementById('sumAfterPts').innerText = `${afterPts} 點`;
-
-    document.getElementById('sumDetailsList').innerHTML = results.map(r => {
-      if (r.success) {
-        return `
-          <div class="sum-row ok">
-            <span>✅ <strong>${r.code}</strong>（${r.reason}）</span>
-            <strong style="color:#34d399;">+${r.points} 點</strong>
-          </div>`;
-      } else {
-        return `
-          <div class="sum-row fail">
-            <span>❌ <strong>${r.code}</strong>（${r.message}）</span>
-            <span>未加點</span>
-          </div>`;
-      }
-    }).join('');
-
-    if (addedPts > 0) playSuccessSound();
-
-    let sec = 12;
-    document.getElementById('logoutCountdown').innerText = sec;
-    clearInterval(logoutTimer);
-    logoutTimer = setInterval(() => {
-      sec--;
-      document.getElementById('logoutCountdown').innerText = sec;
-      if (sec <= 0) resetSession();
-    }, 1000);
-  }
-
-  // --- 7. 畫面步驟提示與重置 ---
-  function updateStepUI() {
-    const stepPill = document.getElementById('stepPill');
-    const reticle = document.getElementById('scanReticle');
-    const desktopBox = document.getElementById('desktopScannerBox');
-    const mainHint = document.getElementById('desktopMainHint');
-    const subHint = document.getElementById('desktopSubHint');
-    const readyText = document.getElementById('desktopReadyText');
-
-    if (!currentMember) {
-      stepPill.innerText = '步驟 1：掃描學生會員卡';
-      stepPill.classList.remove('step2');
-      reticle.classList.remove('step2');
-      desktopBox.classList.remove('step2');
-      document.getElementById('modeSubLabel').innerText = deviceMode === 'tablet'
-        ? (facingMode === 'user' ? '前置鏡頭掃碼中' : '後置鏡頭掃碼中')
-        : '外接條碼掃描器模式';
-      mainHint.innerHTML = '請拿條碼掃描器<br>直接掃描「學生會員卡」';
-      subHint.innerText = '不需要點選螢幕或輸入文字，對準條碼按下掃描器即可自動感應！';
-      readyText.innerText = '等待感應學生會員卡...';
-    } else {
-      stepPill.innerText = '步驟 2：連續掃描多張點數單';
-      stepPill.classList.add('step2');
-      reticle.classList.add('step2');
-      desktopBox.classList.add('step2');
-      document.getElementById('modeSubLabel').innerText = `已登入：${currentMember.name}`;
-      mainHint.innerHTML = '請拿條碼掃描器<br>連續掃描所有「點數單 QR Code」';
-      subHint.innerText = '掃完所有單據後，請點選右側綠色「確認儲值」按鈕完成加點！';
-      readyText.innerText = '連續感應點數單中...';
-    }
-  }
-
-  function resetSession() {
-    clearInterval(logoutTimer);
-    currentMember = null;
-    scannedTickets = [];
-    lastScannedCode = "";
-
-    document.getElementById('idleView').style.display = 'flex';
-    document.getElementById('batchView').style.display = 'none';
-    document.getElementById('summaryView').style.display = 'none';
-
-    document.getElementById('cancelBtn').style.display = 'none';
-    document.getElementById('nextStudentBtn').style.display = 'none';
-    const confirmBtn = document.getElementById('confirmRedeemBtn');
-    confirmBtn.style.display = 'block';
-    confirmBtn.disabled = true;
-    confirmBtn.innerText = '✅ 確認儲值（請先掃描會員卡）';
-
-    updateStepUI();
-  }
-
-  // --- 8. 提示橫幅與音效 ---
-  let toastTimer = null;
-  function showToast(msg, type = 'info') {
-    const el = document.getElementById('toastBanner');
-    el.innerText = msg;
-    el.className = '';
-    if (type === 'error') el.classList.add('error');
-    if (type === 'success') el.classList.add('success');
-    el.style.display = 'block';
-
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.style.display = 'none'; }, 2800);
-  }
-
-  function playBeep() {
-    try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.frequency.setValueAtTime(920, ctx.currentTime);
-      gain.gain.setValueAtTime(0.16, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.11);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.12);
-    } catch (e) {}
-  }
-
-  function playSuccessSound() {
-    try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.08);
-        gain.gain.setValueAtTime(0.22, ctx.currentTime + idx * 0.08);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.08 + 0.25);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(ctx.currentTime + idx * 0.08);
-        osc.stop(ctx.currentTime + idx * 0.08 + 0.26);
+  function renderPreviewQrCode(ticket) {
+    const qrBox = document.getElementById('qrcodeBox');
+    qrBox.innerHTML = '';
+    if (typeof QRCode !== 'undefined') {
+      new QRCode(qrBox, {
+        text: ticket.uuid,
+        width: 158,
+        height: 158,
+        colorDark: "#000000",
+        colorLight: "#ffffff",
+        correctLevel: QRCode.CorrectLevel.M
       });
+    } else {
+      qrBox.innerText = ticket.uuid;
+    }
+
+    document.getElementById('previewUuid').innerText = `單據編號：${ticket.uuid}`;
+    document.getElementById('previewMeta').innerHTML = `開立時間：${ticket.time} ｜ 核發：${ticket.issuer}<br>有效期限至：${ticket.expireDate}`;
+  }
+
+  // --- 4B. 獨立列印／補印目前已開立的點數券 ---
+  async function printCurrentTicket() {
+    if (!lastIssuedTicket) {
+      return alert('請先點選「✨ 開立點數券」產生單據！');
+    }
+    if (!printCharacteristic) {
+      return alert('尚未連接出單機！請先點選右上角「🖨️ 連接 58mm 藍牙出單機」。');
+    }
+
+    showLoading('正在傳送至 58mm 出單機列印...');
+    try {
+      await printTicketHardware(lastIssuedTicket);
+    } catch (err) {
+      alert('列印失敗：' + err.message);
+    } finally {
+      hideLoading();
+    }
+  }
+
+  // --- 5. 原生離線繁體中文 Big5 編碼器 + XP-Q90EC 硬體字庫與原生 QR Code 極速出單 ---
+  const big5Map = (() => {
+    const map = new Map();
+    try {
+      const decoder = new TextDecoder('big5');
+      for (let hi = 0x81; hi <= 0xFE; hi++) {
+        for (let lo = 0x40; lo <= 0xFE; lo++) {
+          if (lo >= 0x7F && lo <= 0xA0) continue;
+          const char = decoder.decode(new Uint8Array([hi, lo]));
+          if (char && char !== '\uFFFD' && !map.has(char)) {
+            map.set(char, [hi, lo]);
+          }
+        }
+      }
     } catch (e) {}
+    return map;
+  })();
+
+  function encodeBig5(str) {
+    const bytes = [];
+    for (const ch of String(str)) {
+      const code = ch.charCodeAt(0);
+      if (code < 0x80) {
+        bytes.push(code);
+      } else {
+        const pair = big5Map.get(ch);
+        if (pair) {
+          bytes.push(pair[0], pair[1]);
+        } else {
+          bytes.push(0x3F);
+        }
+      }
+    }
+    return new Uint8Array(bytes);
+  }
+
+  // 產生 Xprinter XP-Q90EC 原生 ESC/POS QR Code 指令 (GS ( k)
+  function buildNativeQrCodeBytes(qrText) {
+    const dataBytes = new TextEncoder().encode(qrText);
+    const storeLen = dataBytes.length + 3;
+    const pL = storeLen & 0xFF;
+    const pH = (storeLen >> 8) & 0xFF;
+
+    return [
+      // 1. 設定 QR Code Model 2
+      0x1D, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00,
+      // 2. 設定模組大小為 8 (範圍 1~16，8 在 58mm 紙寬上最清晰易掃)
+      0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, 0x08,
+      // 3. 設定容錯等級 M (49)
+      0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31,
+      // 4. 儲存 QR Code 資料到印表機暫存區
+      0x1D, 0x28, 0x6B, pL, pH, 0x31, 0x50, 0x30,
+      ...dataBytes,
+      // 5. 執行列印硬體 QR Code
+      0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30
+    ];
+  }
+
+  async function sendToPrinter(fullPayload) {
+    if (!printCharacteristic) throw new Error('尚未連接藍牙出單機');
+    const chunkSize = 180;
+    const useNoResponse = Boolean(printCharacteristic.properties.writeWithoutResponse);
+
+    for (let i = 0; i < fullPayload.length; i += chunkSize) {
+      const chunk = fullPayload.slice(i, i + chunkSize);
+      if (useNoResponse) {
+        await printCharacteristic.writeValueWithoutResponse(chunk);
+        await new Promise(r => setTimeout(r, 5));
+      } else {
+        await printCharacteristic.writeValue(chunk);
+      }
+    }
+  }
+
+  // XP-Q90EC 硬體字庫＋原生 QR Code 極速出單引擎（0.4 秒秒印 + 自動半切紙）
+  async function printTicketHardware(ticket) {
+    const chunks = [];
+    const pushBytes = (...arr) => chunks.push(new Uint8Array(arr));
+    const pushText = (txt) => chunks.push(encodeBig5(txt));
+
+    const INIT = [0x1B, 0x40];                 // 初始化印表機
+    const CN_MODE = [0x1C, 0x26];              // 開啟 Big5 中文模式
+    const ALIGN_LEFT = [0x1B, 0x61, 0x00];     // 靠左對齊
+    const ALIGN_CENTER = [0x1B, 0x61, 0x01];   // 置中對齊
+    const BOLD_ON = [0x1B, 0x45, 0x01];        // 粗體開
+    const BOLD_OFF = [0x1B, 0x45, 0x00];       // 粗體關
+    const SIZE_NORMAL = [0x1D, 0x21, 0x00];    // 1x1 標準大小
+    const SIZE_DOUBLE_H = [0x1D, 0x21, 0x01];  // 1x2 倍高
+    const SIZE_DOUBLE = [0x1D, 0x21, 0x11];    // 2x2 倍大
+    const SIZE_HUGE = [0x1D, 0x21, 0x22];      // 3x3 超大
+
+    // 1. 初始化與標題橫幅
+    pushBytes(...INIT, ...CN_MODE, ...ALIGN_CENTER, ...BOLD_ON, ...SIZE_NORMAL);
+    pushText('================================\n');
+    pushText('校園榮譽點數兌換券\n');
+    pushBytes(...SIZE_DOUBLE);
+    pushText(`【 ${ticket.activityName} 】\n`);
+    pushBytes(...SIZE_NORMAL);
+    pushText('================================\n');
+
+    // 2. 超大點數與活動備註
+    pushBytes(...SIZE_HUGE);
+    pushText(`+${ticket.points} 點\n`);
+    pushBytes(...SIZE_NORMAL);
+
+    if (ticket.noteText) {
+      pushBytes(...SIZE_DOUBLE_H);
+      pushText(`${ticket.noteText}\n`);
+      pushBytes(...SIZE_NORMAL);
+    }
+    pushBytes(0x0A);
+
+    // 3. 置中列印原生硬體 QR Code 與單據編號
+    pushBytes(...ALIGN_CENTER);
+    pushBytes(...buildNativeQrCodeBytes(ticket.uuid));
+    pushBytes(0x0A, ...BOLD_ON, ...SIZE_DOUBLE_H);
+    pushText(`${ticket.uuid}\n`);
+    pushBytes(...BOLD_OFF, ...SIZE_NORMAL);
+
+    // 4. 核發人員、有效期限與底部引導
+    pushBytes(...ALIGN_LEFT);
+    pushText('--------------------------------\n');
+    pushBytes(...BOLD_ON);
+    pushText(`核發人員：${ticket.issuer}\n`);
+    pushText(`有效期限：${ticket.expireDate}\n`);
+    pushBytes(...BOLD_OFF);
+    pushText('--------------------------------\n');
+
+    pushBytes(...ALIGN_CENTER, ...BOLD_ON);
+    pushText('請至「點數自助加值機」掃碼儲值\n');
+    pushBytes(...BOLD_OFF, 0x0A, 0x0A, 0x0A, 0x0A);
+    pushBytes(0x1D, 0x56, 0x41, 0x00); // XP-Q90EC 自動半切紙指令
+
+    const totalLen = chunks.reduce((sum, c) => sum + c.length, 0);
+    const fullPayload = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const c of chunks) {
+      fullPayload.set(c, offset);
+      offset += c.length;
+    }
+
+    await sendToPrinter(fullPayload);
+  }
+
+  function showLoading(text) {
+    const el = document.getElementById('loadingOverlay');
+    el.innerText = text;
+    el.style.display = 'flex';
+  }
+  function hideLoading() {
+    document.getElementById('loadingOverlay').style.display = 'none';
   }
 </script>
 </body>
