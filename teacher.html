@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>平興國小｜活動給點與點數券出單系統</title>
+  <title>平興國小｜活動給點與點數券出單系統 (極速版)</title>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
   <style>
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif; }
@@ -13,6 +13,12 @@
     .topbar { background: #1e293b; color: #fff; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
     .topbar h1 { margin: 0; font-size: 20px; font-weight: 900; display: flex; align-items: center; gap: 8px; }
     .badge-tag { background: #fbbf24; color: #1e293b; font-size: 12px; padding: 3px 8px; border-radius: 6px; font-weight: 800; }
+    .topbar-right { display: flex; align-items: center; gap: 10px; }
+    .sync-pill { background: #0f172a; color: #94a3b8; font-size: 12px; font-weight: 700; padding: 6px 12px; border-radius: 20px; border: 1px solid #334155; }
+    .sync-pill.syncing { color: #fbbf24; border-color: #f59e0b; }
+    .sync-pill.ok { color: #4ade80; border-color: #16a34a; }
+    .sync-pill.err { color: #f87171; border-color: #dc2626; }
+
     .btn-bt { background: #2563eb; color: #fff; border: none; padding: 10px 16px; border-radius: 10px; font-size: 14px; font-weight: 800; cursor: pointer; display: flex; align-items: center; gap: 6px; }
     .btn-bt.connected { background: #16a34a; }
     .btn-bt:active { transform: scale(0.96); }
@@ -57,7 +63,7 @@
     .auth-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
     .remember-row { display: flex; align-items: center; gap: 6px; font-size: 14px; color: #475569; margin-bottom: 20px; cursor: pointer; }
 
-    /* 操作按鈕群組：上方兩個獨立按鈕 + 下方一鍵開立並列印主按鈕 */
+    /* 操作按鈕群組 */
     .action-sub-group { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
     .btn-issue-only { background: #1e293b; color: #fff; border: none; padding: 14px 12px; border-radius: 14px; font-size: 17px; font-weight: 800; cursor: pointer; }
     .btn-issue-only:active { transform: scale(0.97); }
@@ -82,9 +88,6 @@
     .ticket-uuid { font-family: monospace; font-size: 15px; font-weight: 800; color: #334155; margin-top: 6px; }
     .ticket-meta { font-size: 13px; color: #64748b; margin-top: 8px; line-height: 1.5; }
 
-    /* 載入遮罩 */
-    #loadingOverlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.72); color: #fff; display: none; flex-direction: column; justify-content: center; align-items: center; gap: 12px; font-size: 20px; font-weight: 800; z-index: 999; }
-
     @media (max-width: 780px) {
       .container { flex-direction: column; }
       .panel-left, .panel-right { width: 100%; position: static; }
@@ -95,11 +98,12 @@
 </head>
 <body>
 
-<div id="loadingOverlay">正在開立點數單據...</div>
-
 <div class="topbar">
-  <h1>🎖️ 教師活動給點系統 <span class="badge-tag">58mm BLE 出單版</span></h1>
-  <button id="btBtn" class="btn-bt" onclick="connectPrinter()">🖨️ 連接 58mm 藍牙出單機</button>
+  <h1>🎖️ 教師活動給點系統 <span class="badge-tag">XP-Q90EC 0延遲極速版</span></h1>
+  <div class="topbar-right">
+    <span id="cloudSyncPill" class="sync-pill">☁️ 雲端待機中</span>
+    <button id="btBtn" class="btn-bt" onclick="connectPrinter()">🖨️ 連接 58mm 藍牙出單機</button>
+  </div>
 </div>
 
 <div class="container">
@@ -182,9 +186,6 @@
   </div>
 </div>
 
-<!-- 隱藏畫布：用於生成 58mm 熱感應紙點陣圖 -->
-<canvas id="ticketCanvas" width="384" style="display:none;"></canvas>
-
 <script>
   const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz52F8ci4G9V_I_6IMRpAI7tC-LRSTywS1-llfQIcgyNRf3nLj7Rl218TegDz6Cdy8q/exec";
   const TEACHER_AUTH_KEY = "TEACHER_POINTS_AUTH_V1";
@@ -193,6 +194,7 @@
   let selectedPoints = 1;
   let printCharacteristic = null;
   let lastIssuedTicket = null;
+  let pendingSyncCount = 0;
 
   document.addEventListener('DOMContentLoaded', () => {
     restoreTeacherAuth();
@@ -292,7 +294,7 @@
 
       if (printCharacteristic) {
         const btBtn = document.getElementById('btBtn');
-        btBtn.innerText = `🟢 已連：${device.name || '58mm 出單機'}`;
+        btBtn.innerText = `🟢 已連：${device.name || 'XP-Q90EC'}`;
         btBtn.classList.add('connected');
       } else {
         alert('找不到藍牙寫入通道，請確認出單機已開啟並支援 BLE。');
@@ -302,7 +304,26 @@
     }
   }
 
-  // --- 4A. 開立點數券（autoPrint = false 僅開立；autoPrint = true 開立後自動列印） ---
+  // --- 4. 本機秒速生成單號 + 0 延遲樂觀出單 + 背景非同步寫入雲端 ---
+  function generateLocalTicketUuid() {
+    const chars = '0123456789ABCDEF';
+    let hex = '';
+    if (window.crypto && crypto.getRandomValues) {
+      const arr = new Uint8Array(8);
+      crypto.getRandomValues(arr);
+      for (let i = 0; i < 8; i++) hex += chars[arr[i] & 0x0F];
+    } else {
+      for (let i = 0; i < 8; i++) hex += chars[Math.floor(Math.random() * 16)];
+    }
+    return 'PT-' + hex;
+  }
+
+  function updateSyncPill(state, text) {
+    const pill = document.getElementById('cloudSyncPill');
+    pill.className = 'sync-pill ' + state;
+    pill.innerText = text;
+  }
+
   async function handleIssueTicket(autoPrint) {
     const issuer = document.getElementById('issuerInput').value.trim() || '老師';
     const pin = document.getElementById('pinInput').value.trim();
@@ -317,57 +338,81 @@
       return alert('單張點數必須介於 1 ~ 20 點之間！');
     }
 
+    saveTeacherAuth(issuer, pin);
+
+    // 1. 本機毫秒級產生單據資訊與 QR Code
+    const now = new Date();
+    const expire = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const pad = (n) => String(n).padStart(2, '0');
+    const timeShort = `${pad(now.getMonth() + 1)}/${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const expireStr = `${expire.getFullYear()}/${pad(expire.getMonth() + 1)}/${pad(expire.getDate())} ${pad(expire.getHours())}:${pad(expire.getMinutes())}`;
+    const createdAtFull = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+    const uuid = generateLocalTicketUuid();
     const reason = getComposedReason();
-    showLoading('正在向雲端開立活動點數單...');
 
-    try {
-      const response = await fetch(GAS_API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'createTicket',
-          points: pts,
-          reason: reason,
-          issuer: issuer,
-          pin: pin
-        })
-      });
-      const res = await response.json();
+    const ticketSnapshot = {
+      uuid: uuid,
+      points: pts,
+      reason: reason,
+      issuer: issuer,
+      time: timeShort,
+      expireDate: expireStr,
+      activityName: selectedActivity,
+      noteText: document.getElementById('noteInput').value.trim()
+    };
 
-      if (!res.success) {
-        hideLoading();
-        return alert(res.message || '開立單據失敗');
+    lastIssuedTicket = ticketSnapshot;
+
+    // 2. 立即更新右側預覽 QR Code 並啟用補印按鈕
+    renderPreviewQrCode(ticketSnapshot);
+    document.getElementById('printTicketBtn').disabled = false;
+
+    // 3. 若點選「⚡ 開立點數券並列印」，零延遲直接驅動 XP-Q90EC 硬體字庫出單（0.4 秒完成）
+    if (autoPrint) {
+      if (!printCharacteristic) {
+        alert('單據已產生！\n（尚未連接 58mm 出單機，若需紙本請先連接藍牙後再按「🖨️ 列印點數券」）');
+      } else {
+        printTicketHardware(ticketSnapshot).catch(printErr => {
+          alert('出單機列印失敗：' + printErr.message);
+        });
       }
-
-      saveTeacherAuth(issuer, pin);
-      lastIssuedTicket = {
-        ...res,
-        activityName: selectedActivity,
-        noteText: document.getElementById('noteInput').value.trim()
-      };
-
-      // 在右側預覽區繪製清晰 QR Code 並啟用「列印點數券」按鈕
-      renderPreviewQrCode(lastIssuedTicket);
-      document.getElementById('printTicketBtn').disabled = false;
-
-      // 若點選「⚡ 開立點數券並列印」，接續執行藍牙出單
-      if (autoPrint) {
-        if (!printCharacteristic) {
-          hideLoading();
-          return alert('單據已開立成功！\n（尚未連接 58mm 出單機，若需紙本請先連接藍牙後再按「🖨️ 列印點數券」）');
-        }
-        showLoading('單據已開立，正在列印 58mm 點數券...');
-        try {
-          await printTicket58mm(lastIssuedTicket);
-        } catch (printErr) {
-          alert('單據已開立，但出單機列印失敗：' + printErr.message);
-        }
-      }
-    } catch (err) {
-      alert('連線伺服器錯誤：' + err.message);
-    } finally {
-      hideLoading();
     }
+
+    // 4. 背景非同步寫入 Google 試算表（不阻擋老師繼續開下一張）
+    pendingSyncCount++;
+    updateSyncPill('syncing', `⏳ 背景寫入中 (${pendingSyncCount})`);
+
+    fetch(GAS_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'createTicket',
+        uuid: uuid,
+        createdAt: createdAtFull,
+        points: pts,
+        reason: reason,
+        issuer: issuer,
+        pin: pin
+      })
+    })
+      .then(r => r.json())
+      .then(res => {
+        pendingSyncCount = Math.max(0, pendingSyncCount - 1);
+        if (!res || !res.success) {
+          updateSyncPill('err', '❌ 雲端寫入失敗');
+          alert(`⚠️ 單據 ${uuid} 雲端存檔失敗：${res ? res.message : '未知錯誤'}\n請確認授權 PIN 碼是否正確！`);
+        } else if (pendingSyncCount === 0) {
+          updateSyncPill('ok', '✅ 雲端已同步');
+        } else {
+          updateSyncPill('syncing', `⏳ 背景寫入中 (${pendingSyncCount})`);
+        }
+      })
+      .catch(() => {
+        pendingSyncCount = Math.max(0, pendingSyncCount - 1);
+        updateSyncPill('err', '⚠️ 網路連線異常');
+        alert(`⚠️ 網路異常：單據 ${uuid} 尚未寫入 Google 試算表，請檢查網路連線！`);
+      });
   }
 
   function renderPreviewQrCode(ticket) {
@@ -390,7 +435,6 @@
     document.getElementById('previewMeta').innerHTML = `開立時間：${ticket.time} ｜ 核發：${ticket.issuer}<br>有效期限至：${ticket.expireDate}`;
   }
 
-  // --- 4B. 獨立列印／補印目前已開立的點數券 ---
   async function printCurrentTicket() {
     if (!lastIssuedTicket) {
       return alert('請先點選「✨ 開立點數券」產生單據！');
@@ -398,132 +442,149 @@
     if (!printCharacteristic) {
       return alert('尚未連接出單機！請先點選右上角「🖨️ 連接 58mm 藍牙出單機」。');
     }
-
-    showLoading('正在傳送至 58mm 出單機列印...');
     try {
-      await printTicket58mm(lastIssuedTicket);
+      await printTicketHardware(lastIssuedTicket);
     } catch (err) {
       alert('列印失敗：' + err.message);
-    } finally {
-      hideLoading();
     }
   }
 
-  // --- 5. 58mm 熱感應出單機點數券列印引擎（含 QR Code 與自動裁切） ---
-  async function printTicket58mm(ticket) {
-    await new Promise(r => setTimeout(r, 80));
-    const qrCanvas = document.querySelector('#qrcodeBox canvas');
-    const qrImg = document.querySelector('#qrcodeBox img');
-
-    const canvas = document.getElementById('ticketCanvas');
-    const ctx = canvas.getContext('2d');
-    const width = 384;
-    const height = 560;
-    canvas.width = width;
-    canvas.height = height;
-
-    // 1. 白底初始化
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, width, height);
-
-    // 2. 頂部黑底白字標題橫幅（活動名稱）
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(10, 10, width - 20, 72);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 18px sans-serif';
-    ctx.fillText('校園榮譽點數兌換券', width / 2, 36);
-    ctx.font = 'bold 28px sans-serif';
-    ctx.fillText(`【 ${ticket.activityName} 】`, width / 2, 70);
-
-    // 3. 中央超大點數顯示
-    ctx.fillStyle = '#000000';
-    ctx.font = 'bold 68px sans-serif';
-    ctx.fillText(`+${ticket.points} 點`, width / 2, 160);
-
-    if (ticket.noteText) {
-      ctx.font = 'bold 20px sans-serif';
-      ctx.fillText(ticket.noteText.slice(0, 16), width / 2, 194);
-    }
-
-    // 4. 中央繪製 QR Code (210x210px)
-    const qrSize = 210;
-    const qrX = (width - qrSize) / 2;
-    const qrY = ticket.noteText ? 210 : 185;
-
-    if (qrCanvas) {
-      ctx.drawImage(qrCanvas, qrX, qrY, qrSize, qrSize);
-    } else if (qrImg) {
-      ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
-    }
-
-    // 5. 底部單號與有效期限資訊
-    const infoY = qrY + qrSize + 28;
-    ctx.font = 'bold 20px monospace';
-    ctx.fillText(ticket.uuid, width / 2, infoY);
-
-    ctx.textAlign = 'left';
-    ctx.font = '17px sans-serif';
-    ctx.fillText('----------------------------------', 10, infoY + 24);
-    ctx.fillText(`核發人員：${ticket.issuer}`, 16, infoY + 48);
-    ctx.fillText(`有效期限：${ticket.expireDate}`, 16, infoY + 74);
-
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 17px sans-serif';
-    ctx.fillText('請至「點數自助加值機」掃碼儲值', width / 2, infoY + 106);
-
-    // 6. 轉換為 ESC/POS 光柵點陣指令 (GS v 0)
-    const imgData = ctx.getImageData(0, 0, width, height).data;
-    const bytesPerRow = width / 8;
-    const rasterData = new Uint8Array(bytesPerRow * height);
-
-    for (let row = 0; row < height; row++) {
-      for (let col = 0; col < bytesPerRow; col++) {
-        let byte = 0;
-        for (let bit = 0; bit < 8; bit++) {
-          const idx = (row * width + (col * 8 + bit)) * 4;
-          const brightness = (imgData[idx] + imgData[idx + 1] + imgData[idx + 2]) / 3;
-          if (brightness < 128) byte |= (1 << (7 - bit));
+  // --- 5. 原生離線 Big5 編碼器 + XP-Q90EC 硬體字庫與原生 QR Code 極速出單 ---
+  const big5Map = (() => {
+    const map = new Map();
+    try {
+      const decoder = new TextDecoder('big5');
+      for (let hi = 0x81; hi <= 0xFE; hi++) {
+        for (let lo = 0x40; lo <= 0xFE; lo++) {
+          if (lo >= 0x7F && lo <= 0xA0) continue;
+          const char = decoder.decode(new Uint8Array([hi, lo]));
+          if (char && char !== '\uFFFD' && !map.has(char)) {
+            map.set(char, [hi, lo]);
+          }
         }
-        rasterData[row * bytesPerRow + col] = byte;
+      }
+    } catch (e) {}
+    return map;
+  })();
+
+  function encodeBig5(str) {
+    const bytes = [];
+    for (const ch of String(str)) {
+      const code = ch.charCodeAt(0);
+      if (code < 0x80) {
+        bytes.push(code);
+      } else {
+        const pair = big5Map.get(ch);
+        if (pair) {
+          bytes.push(pair[0], pair[1]);
+        } else {
+          bytes.push(0x3F);
+        }
       }
     }
+    return new Uint8Array(bytes);
+  }
 
-    const header = new Uint8Array([
-      0x1B, 0x40,
-      0x1D, 0x76, 0x30, 0x00,
-      bytesPerRow & 0xFF, (bytesPerRow >> 8) & 0xFF,
-      height & 0xFF, (height >> 8) & 0xFF
-    ]);
-    const footer = new Uint8Array([
-      0x0A, 0x0A, 0x0A, 0x0A,
-      0x1D, 0x56, 0x41, 0x00
-    ]);
+  // 產生 Xprinter XP-Q90EC 原生 ESC/POS QR Code 指令 (GS ( k)
+  function buildNativeQrCodeBytes(qrText) {
+    const dataBytes = new TextEncoder().encode(qrText);
+    const storeLen = dataBytes.length + 3;
+    const pL = storeLen & 0xFF;
+    const pH = (storeLen >> 8) & 0xFF;
 
-    const fullPayload = new Uint8Array(header.length + rasterData.length + footer.length);
-    fullPayload.set(header, 0);
-    fullPayload.set(rasterData, header.length);
-    fullPayload.set(footer, header.length + rasterData.length);
+    return [
+      0x1D, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00,
+      0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, 0x08,
+      0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31,
+      0x1D, 0x28, 0x6B, pL, pH, 0x31, 0x50, 0x30,
+      ...dataBytes,
+      0x1D, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30
+    ];
+  }
 
-    const chunkSize = 100;
+  async function sendToPrinter(fullPayload) {
+    if (!printCharacteristic) throw new Error('尚未連接藍牙出單機');
+    const chunkSize = 180;
+    const useNoResponse = Boolean(printCharacteristic.properties.writeWithoutResponse);
+
     for (let i = 0; i < fullPayload.length; i += chunkSize) {
       const chunk = fullPayload.slice(i, i + chunkSize);
-      if (printCharacteristic.properties.writeWithoutResponse) {
+      if (useNoResponse) {
         await printCharacteristic.writeValueWithoutResponse(chunk);
+        await new Promise(r => setTimeout(r, 5));
       } else {
         await printCharacteristic.writeValue(chunk);
       }
-      await new Promise(r => setTimeout(r, 10));
     }
   }
 
-  function showLoading(text) {
-    const el = document.getElementById('loadingOverlay');
-    el.innerText = text;
-    el.style.display = 'flex';
-  }
-  function hideLoading() {
-    document.getElementById('loadingOverlay').style.display = 'none';
+  async function printTicketHardware(ticket) {
+    const chunks = [];
+    const pushBytes = (...arr) => chunks.push(new Uint8Array(arr));
+    const pushText = (txt) => chunks.push(encodeBig5(txt));
+
+    const INIT = [0x1B, 0x40];
+    const CN_MODE = [0x1C, 0x26];
+    const ALIGN_LEFT = [0x1B, 0x61, 0x00];
+    const ALIGN_CENTER = [0x1B, 0x61, 0x01];
+    const BOLD_ON = [0x1B, 0x45, 0x01];
+    const BOLD_OFF = [0x1B, 0x45, 0x00];
+    const SIZE_NORMAL = [0x1D, 0x21, 0x00];
+    const SIZE_DOUBLE_H = [0x1D, 0x21, 0x01];
+    const SIZE_DOUBLE = [0x1D, 0x21, 0x11];
+    const SIZE_HUGE = [0x1D, 0x21, 0x22];
+
+    // 1. 初始化與活動標題
+    pushBytes(...INIT, ...CN_MODE, ...ALIGN_CENTER, ...BOLD_ON, ...SIZE_NORMAL);
+    pushText('================================\n');
+    pushText('校園榮譽點數兌換券\n');
+    pushBytes(...SIZE_DOUBLE);
+    pushText(`【 ${ticket.activityName} 】\n`);
+    pushBytes(...SIZE_NORMAL);
+    pushText('================================\n');
+
+    // 2. 超大點數與細項
+    pushBytes(...SIZE_HUGE);
+    pushText(`+${ticket.points} 點\n`);
+    pushBytes(...SIZE_NORMAL);
+
+    if (ticket.noteText) {
+      pushBytes(...SIZE_DOUBLE_H);
+      pushText(`${ticket.noteText}\n`);
+      pushBytes(...SIZE_NORMAL);
+    }
+    pushBytes(0x0A);
+
+    // 3. 原生硬體 QR Code 與單據編號
+    pushBytes(...ALIGN_CENTER);
+    pushBytes(...buildNativeQrCodeBytes(ticket.uuid));
+    pushBytes(0x0A, ...BOLD_ON, ...SIZE_DOUBLE_H);
+    pushText(`${ticket.uuid}\n`);
+    pushBytes(...BOLD_OFF, ...SIZE_NORMAL);
+
+    // 4. 核發人員、有效期限與自動切紙
+    pushBytes(...ALIGN_LEFT);
+    pushText('--------------------------------\n');
+    pushBytes(...BOLD_ON);
+    pushText(`核發人員：${ticket.issuer}\n`);
+    pushText(`有效期限：${ticket.expireDate}\n`);
+    pushBytes(...BOLD_OFF);
+    pushText('--------------------------------\n');
+
+    pushBytes(...ALIGN_CENTER, ...BOLD_ON);
+    pushText('請至「點數自助加值機」掃碼儲值\n');
+    pushBytes(...BOLD_OFF, 0x0A, 0x0A, 0x0A, 0x0A);
+    pushBytes(0x1D, 0x56, 0x41, 0x00);
+
+    const totalLen = chunks.reduce((sum, c) => sum + c.length, 0);
+    const fullPayload = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const c of chunks) {
+      fullPayload.set(c, offset);
+      offset += c.length;
+    }
+
+    await sendToPrinter(fullPayload);
   }
 </script>
 </body>
