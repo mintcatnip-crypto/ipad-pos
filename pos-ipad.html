@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>iPad 觸控藍牙 POS 收銀系統 (58mm 出單機版)</title>
+  <title>iPad 觸控藍牙 POS 收銀系統 (XP-Q90EC 極速版)</title>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
@@ -176,8 +176,6 @@
     <button type="button" id="payBtn" class="btn-pay" onclick="checkoutAndPrint()">結帳並列印</button>
   </div>
 </div>
-
-<canvas id="receiptCanvas" width="384" style="display:none;"></canvas>
 
 <script>
   const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz52F8ci4G9V_I_6IMRpAI7tC-LRSTywS1-llfQIcgyNRf3nLj7Rl218TegDz6Cdy8q/exec";
@@ -523,7 +521,7 @@
 
       if (printCharacteristic) {
         const btBtn = document.getElementById('btBtn');
-        btBtn.innerText = `🟢 已連：${device.name || '出單機'}`;
+        btBtn.innerText = `🟢 已連：${device.name || 'XP-Q90EC'}`;
         btBtn.classList.add('connected');
       } else {
         alert('找不到藍牙可寫入通道，請確認出單機支援 BLE 連線。');
@@ -545,22 +543,59 @@
     }
   }
 
-  // 防溢位分包傳送（若仍偶爾漏字，可將 chunkSize 調降為 20）
+  // --- 8. 原生離線繁體中文 Big5 編碼器 + XP-Q90EC 極速傳輸 ---
+  const big5Map = (() => {
+    const map = new Map();
+    try {
+      const decoder = new TextDecoder('big5');
+      for (let hi = 0x81; hi <= 0xFE; hi++) {
+        for (let lo = 0x40; lo <= 0xFE; lo++) {
+          if (lo >= 0x7F && lo <= 0xA0) continue;
+          const char = decoder.decode(new Uint8Array([hi, lo]));
+          if (char && char !== '\uFFFD' && !map.has(char)) {
+            map.set(char, [hi, lo]);
+          }
+        }
+      }
+    } catch (e) {}
+    return map;
+  })();
+
+  function encodeBig5(str) {
+    const bytes = [];
+    for (const ch of String(str)) {
+      const code = ch.charCodeAt(0);
+      if (code < 0x80) {
+        bytes.push(code);
+      } else {
+        const pair = big5Map.get(ch);
+        if (pair) {
+          bytes.push(pair[0], pair[1]);
+        } else {
+          bytes.push(0x3F);
+        }
+      }
+    }
+    return new Uint8Array(bytes);
+  }
+
   async function sendToPrinter(fullPayload) {
     if (!printCharacteristic) throw new Error('尚未連接藍牙出單機');
-    const chunkSize = 48;
+    const chunkSize = 180;
+    const useNoResponse = Boolean(printCharacteristic.properties.writeWithoutResponse);
+
     for (let i = 0; i < fullPayload.length; i += chunkSize) {
       const chunk = fullPayload.slice(i, i + chunkSize);
-      if (printCharacteristic.properties.writeWithoutResponse) {
+      if (useNoResponse) {
         await printCharacteristic.writeValueWithoutResponse(chunk);
+        await new Promise(r => setTimeout(r, 5));
       } else {
         await printCharacteristic.writeValue(chunk);
       }
-      await new Promise(r => setTimeout(r, 22));
     }
   }
 
-  // --- 8. 結帳、更新快取、寫入雲端與列印 ---
+  // --- 9. 結帳、更新快取、寫入雲端與列印 ---
   async function checkoutAndPrint() {
     if (cart.length === 0) return alert('購物車是空的！');
     
@@ -596,7 +631,7 @@
       }
 
       if (printCharacteristic) {
-        showLoading('存檔成功，正在列印收據並開啟錢箱...');
+        showLoading('存檔成功，正在極速列印收據...');
         try {
           await printReceipt(
             res.callNumber,
@@ -630,145 +665,97 @@
     }
   }
 
-  // --- 9. 通用 58mm 出單機高清晰分段列印引擎（白底粗黑框 + 放大粗體 + 32px 防卡紙切片） ---
+  // --- 10. Xprinter XP-Q90EC 硬體字庫極速列印引擎（0.4 秒秒印 + 自動切紙 + 開錢箱） ---
   async function printReceipt(callNumber, orderId, timeStr, items, subtotal, usedPoints, finalTotal, member, earnedPoints, updatedPoints) {
-    const canvas = document.getElementById('receiptCanvas');
-    const ctx = canvas.getContext('2d');
-    const width = 384;
-    const lineHeight = 40;
-    const extraDiscountHeight = usedPoints > 0 ? 74 : 0;
-    const extraMemberHeight = member ? 140 : 0;
-    const height = 390 + items.length * lineHeight + extraDiscountHeight + extraMemberHeight;
-    
-    canvas.width = width;
-    canvas.height = height;
+    const chunks = [];
+    const pushBytes = (...arr) => chunks.push(new Uint8Array(arr));
+    const pushText = (txt) => chunks.push(encodeBig5(txt));
 
-    // 1. 白底初始化
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, width, height);
+    const INIT = [0x1B, 0x40];                 // 初始化印表機
+    const CN_MODE = [0x1C, 0x26];              // 開啟中文漢字模式
+    const ALIGN_LEFT = [0x1B, 0x61, 0x00];     // 靠左對齊
+    const ALIGN_CENTER = [0x1B, 0x61, 0x01];   // 置中對齊
+    const BOLD_ON = [0x1B, 0x45, 0x01];        // 粗體開
+    const BOLD_OFF = [0x1B, 0x45, 0x00];       // 粗體關
+    const SIZE_NORMAL = [0x1D, 0x21, 0x00];    // 1x1 標準大小
+    const SIZE_DOUBLE_H = [0x1D, 0x21, 0x01];  // 1x2 倍高
+    const SIZE_DOUBLE = [0x1D, 0x21, 0x11];    // 2x2 倍大
+    const SIZE_HUGE = [0x1D, 0x21, 0x22];      // 3x3 超大
 
-    // 2. 頂部「白底粗黑框」取餐號碼牌
-    ctx.strokeStyle = '#000000';
-    ctx.lineWidth = 5;
-    ctx.strokeRect(10, 10, width - 20, 106);
+    // 1. 初始化與開啟 Big5 中文模式
+    pushBytes(...INIT, ...CN_MODE);
 
-    ctx.fillStyle = '#000000';
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 24px sans-serif';
-    ctx.fillText('取 餐 號 碼', width / 2, 42);
-    ctx.font = 'bold 62px sans-serif';
-    ctx.fillText(callNumber || '001', width / 2, 102);
+    // 2. 頂部置中超大取餐號碼
+    pushBytes(...ALIGN_CENTER, ...BOLD_ON, ...SIZE_NORMAL);
+    pushText('================================\n');
+    pushText('【 取 餐 號 碼 】\n');
+    pushBytes(...SIZE_HUGE);
+    pushText(`${callNumber || '001'}\n`);
+    pushBytes(...SIZE_NORMAL);
+    pushText('================================\n');
 
-    // 3. 訂單基本資訊
-    ctx.textAlign = 'left';
-    ctx.font = 'bold 20px sans-serif';
-    ctx.fillText(`單號：${orderId}`, 8, 148);
-    ctx.fillText(`時間：${timeStr}`, 8, 178);
-    ctx.fillText('==========================', 8, 204);
+    // 3. 單號與時間
+    pushBytes(...ALIGN_LEFT, ...BOLD_OFF);
+    pushText(`單號：${orderId}\n`);
+    pushText(`時間：${timeStr}\n`);
+    pushText('--------------------------------\n');
 
-    // 4. 商品明細（24px 粗體，金額靠右對齊）
-    let y = 240;
-    ctx.font = 'bold 24px sans-serif';
+    // 4. 商品明細（倍高粗體，精準對齊右側金額）
+    pushBytes(...BOLD_ON, ...SIZE_DOUBLE_H);
     items.forEach(item => {
-      const sub = item.price * item.qty;
-      ctx.textAlign = 'left';
-      ctx.fillText(`${item.name} x${item.qty}`, 8, y);
-      ctx.textAlign = 'right';
-      ctx.fillText(`$${sub}`, width - 8, y);
-      y += lineHeight;
+      const nameQty = `${item.name} x${item.qty}`;
+      const priceStr = `$${item.price * item.qty}`;
+      let visualWidth = 0;
+      for (const ch of nameQty) visualWidth += (ch.charCodeAt(0) > 0x7F ? 2 : 1);
+      const spaces = Math.max(1, 32 - visualWidth - priceStr.length);
+      pushText(`${nameQty}${' '.repeat(spaces)}${priceStr}\n`);
     });
 
-    ctx.textAlign = 'left';
-    ctx.font = 'bold 20px sans-serif';
-    ctx.fillText('--------------------------', 8, y);
-    y += 34;
+    pushBytes(...BOLD_OFF, ...SIZE_NORMAL);
+    pushText('--------------------------------\n');
 
     // 5. 小計與點數折抵
     if (usedPoints > 0) {
-      ctx.font = 'bold 22px sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText('商品小計', 8, y);
-      ctx.textAlign = 'right';
-      ctx.fillText(`$${subtotal}`, width - 8, y);
-      y += 34;
-
-      ctx.textAlign = 'left';
-      ctx.fillText('點數折抵', 8, y);
-      ctx.textAlign = 'right';
-      ctx.fillText(`-$${usedPoints}`, width - 8, y);
-      y += 40;
+      pushText(`商品小計：$${subtotal}\n`);
+      pushBytes(...BOLD_ON);
+      pushText(`點數折抵：-$${usedPoints}\n`);
+      pushBytes(...BOLD_OFF);
     }
 
-    // 6. 實付總金額（30px 超大粗體）
-    ctx.font = 'bold 30px sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText('實付金額', 8, y + 6);
-    ctx.textAlign = 'right';
-    ctx.fillText(`NT$${finalTotal}`, width - 8, y + 6);
-    y += 36;
+    // 6. 實付總金額（2x2 倍大粗體）
+    pushBytes(...BOLD_ON, ...SIZE_DOUBLE);
+    pushText(`實付：NT$${finalTotal}\n`);
+    pushBytes(...BOLD_OFF, ...SIZE_NORMAL);
 
-    // 7. 會員點數資訊（22px 粗體）
+    // 7. 會員點數資訊
     if (member) {
-      ctx.textAlign = 'left';
-      ctx.font = 'bold 20px sans-serif';
-      ctx.fillText('--------------------------', 8, y + 10);
-      ctx.font = 'bold 22px sans-serif';
-      ctx.fillText(`會員：${member.name} (${member.id})`, 8, y + 44);
-      ctx.fillText(`折抵 -${usedPoints} 點 / 新增 +${earnedPoints} 點`, 8, y + 78);
-      ctx.fillText(`剩餘點數：${updatedPoints} 點`, 8, y + 112);
-      y += 135;
-    }
-    
-    // 8. 結尾提示（置中粗體）
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 22px sans-serif';
-    ctx.fillText('謝謝惠顧，請留意叫號看板！', width / 2, y + 36);
-
-    // 9. 轉黑白點陣並以 32px 分段送出（門檻 175 讓筆畫更紮實）
-    const imgData = ctx.getImageData(0, 0, width, height).data;
-    const bytesPerRow = width / 8;
-
-    await sendToPrinter(new Uint8Array([0x1B, 0x40]));
-    await new Promise(r => setTimeout(r, 50));
-
-    const bandHeight = 32;
-    for (let startY = 0; startY < height; startY += bandHeight) {
-      const currentBandHeight = Math.min(bandHeight, height - startY);
-      const bandData = new Uint8Array(bytesPerRow * currentBandHeight);
-
-      for (let row = 0; row < currentBandHeight; row++) {
-        const yPos = startY + row;
-        for (let col = 0; col < bytesPerRow; col++) {
-          let byte = 0;
-          for (let bit = 0; bit < 8; bit++) {
-            const idx = (yPos * width + (col * 8 + bit)) * 4;
-            const brightness = (imgData[idx] + imgData[idx + 1] + imgData[idx + 2]) / 3;
-            if (brightness < 175) byte |= (1 << (7 - bit));
-          }
-          bandData[row * bytesPerRow + col] = byte;
-        }
-      }
-
-      const bandHeader = new Uint8Array([
-        0x1D, 0x76, 0x30, 0x00,
-        bytesPerRow & 0xFF, (bytesPerRow >> 8) & 0xFF,
-        currentBandHeight & 0xFF, (currentBandHeight >> 8) & 0xFF
-      ]);
-
-      const bandPayload = new Uint8Array(bandHeader.length + bandData.length);
-      bandPayload.set(bandHeader, 0);
-      bandPayload.set(bandData, bandHeader.length);
-
-      await sendToPrinter(bandPayload);
-      await new Promise(r => setTimeout(r, 60));
+      pushText('--------------------------------\n');
+      pushBytes(...BOLD_ON);
+      pushText(`會員：${member.name} (${member.id})\n`);
+      pushBytes(...BOLD_OFF);
+      pushText(`折抵 -${usedPoints} 點 / 新增 +${earnedPoints} 點\n`);
+      pushBytes(...BOLD_ON);
+      pushText(`目前剩餘點數：${updatedPoints} 點\n`);
+      pushBytes(...BOLD_OFF);
     }
 
-    const footer = new Uint8Array([
-      0x0A, 0x0A, 0x0A, 0x0A,
-      0x1D, 0x56, 0x41, 0x00,
-      ...CASH_DRAWER_CMD
-    ]);
-    await sendToPrinter(footer);
+    // 8. 結尾提示 + 走紙 + 自動切紙 + 開錢箱
+    pushText('--------------------------------\n');
+    pushBytes(...ALIGN_CENTER, ...BOLD_ON);
+    pushText('謝謝惠顧，請留意叫號看板！\n');
+    pushBytes(...BOLD_OFF, 0x0A, 0x0A, 0x0A, 0x0A);
+    pushBytes(0x1D, 0x56, 0x41, 0x00); // XP-Q90EC 自動半切紙指令
+    pushBytes(...CASH_DRAWER_CMD);     // 彈開錢箱
+
+    const totalLen = chunks.reduce((sum, c) => sum + c.length, 0);
+    const fullPayload = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const c of chunks) {
+      fullPayload.set(c, offset);
+      offset += c.length;
+    }
+
+    await sendToPrinter(fullPayload);
   }
 
   function showLoading(text) {
