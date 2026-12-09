@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>校園榮譽點數自助加值機 (平板 / 桌機雙模式)</title>
+  <title>校園榮譽點數自助加值機 (批次極速版)</title>
   <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
   <style>
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif; }
@@ -103,7 +103,7 @@
     .sum-row.ok { border-left: 4px solid #10b981; }
     .sum-row.fail { border-left: 4px solid #ef4444; color: #fca5a5; }
 
-    /* 常駐固定底部操作列（永遠可見，絕不被擠出畫面外） */
+    /* 常駐固定底部操作列 */
     .fixed-bottom-bar { flex-shrink: 0; padding-top: 12px; margin-top: 10px; border-top: 1.5px solid #334155; display: flex; gap: 10px; }
     .btn-cancel { flex: 0.45; background: #475569; color: #fff; border: none; padding: 14px 10px; border-radius: 13px; font-size: 16px; font-weight: 800; cursor: pointer; }
     .btn-confirm { flex: 1; background: linear-gradient(135deg, #22c55e, #16a34a); color: #fff; border: none; padding: 14px 12px; border-radius: 13px; font-size: 20px; font-weight: 900; cursor: pointer; box-shadow: 0 4px 14px rgba(22, 163, 74, 0.4); }
@@ -245,7 +245,7 @@
       </div>
     </div>
 
-    <!-- 常駐固定在右側底部的操作按鈕列（永遠可見） -->
+    <!-- 常駐固定在右側底部的操作按鈕列 -->
     <div class="fixed-bottom-bar" id="fixedBottomBar">
       <button type="button" id="cancelBtn" class="btn-cancel" onclick="resetSession()" style="display:none;">取消 / 登出</button>
       <button type="button" id="confirmRedeemBtn" class="btn-confirm" onclick="confirmBatchRedeem()" disabled>✅ 確認儲值（請先掃描會員卡）</button>
@@ -549,74 +549,56 @@
     `).join('');
   }
 
-  // --- 6. 點選「確認儲值」批次送出核銷並產生本次儲值摘要 ---
+  // --- 6. 單次批次送出核銷（對接 Code.gs redeemTicketsBatch） ---
   async function confirmBatchRedeem() {
     if (!currentMember || scannedTickets.length === 0 || isProcessing) return;
 
     isProcessing = true;
     if (deviceMode === 'tablet') pauseCamera();
     const overlay = document.getElementById('loadingOverlay');
+    overlay.innerText = `正在一次核銷 ${scannedTickets.length} 張點數單...`;
     overlay.style.display = 'flex';
 
     const beforePoints = Number(currentMember.points) || 0;
-    let latestPoints = beforePoints;
-    let totalAdded = 0;
-    const results = [];
 
-    for (let i = 0; i < scannedTickets.length; i++) {
-      const code = scannedTickets[i];
-      overlay.innerText = `正在核銷第 ${i + 1} / ${scannedTickets.length} 張點數單...`;
+    try {
+      const res = await fetch(GAS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'redeemTicketsBatch',
+          memberId: currentMember.id,
+          ticketUuids: scannedTickets
+        })
+      });
+      const data = await res.json();
 
-      try {
-        const res = await fetch(GAS_API_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({
-            action: 'redeemTicket',
-            memberId: currentMember.id,
-            ticketUuid: code
-          })
-        });
-        const data = await res.json();
+      if (data && data.success) {
+        const latestPoints = Number(data.newPoints);
+        currentMember.points = latestPoints;
 
-        if (data && data.success) {
-          const pts = Number(data.addedPoints) || 0;
-          totalAdded += pts;
-          latestPoints = Number(data.newPoints);
-          results.push({
-            code,
-            success: true,
-            points: pts,
-            reason: data.reason || '活動給點'
-          });
-        } else {
-          results.push({
-            code,
-            success: false,
-            message: (data && data.message) ? data.message : '單據無效或已兌換'
-          });
+        const memKey = currentMember.id.toUpperCase();
+        if (membersMap[memKey]) {
+          membersMap[memKey].points = latestPoints;
+          localStorage.setItem(CACHE_KEY, JSON.stringify(membersMap));
         }
-      } catch (err) {
-        results.push({
-          code,
-          success: false,
-          message: '網路連線異常'
-        });
+
+        showRedeemSummary(
+          Number(data.beforePoints ?? beforePoints),
+          Number(data.totalAdded || 0),
+          latestPoints,
+          data.results || []
+        );
+      } else {
+        showToast('❌ ' + (data.message || '批次儲值失敗'), 'error');
       }
+    } catch (err) {
+      showToast('網路連線異常，請重試', 'error');
+    } finally {
+      overlay.style.display = 'none';
+      isProcessing = false;
+      if (deviceMode === 'tablet') resumeCamera();
     }
-
-    currentMember.points = latestPoints;
-    const memKey = currentMember.id.toUpperCase();
-    if (membersMap[memKey]) {
-      membersMap[memKey].points = latestPoints;
-      localStorage.setItem(CACHE_KEY, JSON.stringify(membersMap));
-    }
-
-    overlay.style.display = 'none';
-    isProcessing = false;
-    if (deviceMode === 'tablet') resumeCamera();
-
-    showRedeemSummary(beforePoints, totalAdded, latestPoints, results);
   }
 
   function showRedeemSummary(beforePts, addedPts, afterPts, results) {
